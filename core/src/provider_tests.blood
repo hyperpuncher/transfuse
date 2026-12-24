@@ -1,0 +1,45 @@
+namespace transfuse_core
+
+test "parse_repo handles github, gitlab, forgejo, and fdroid" {
+    let .Some(gh) = parse_repo("github:beemdevelopment/aegis") else { assert false; return }
+    assert gh.kind == .GitHub
+    assert gh.owner == "beemdevelopment"
+    assert gh.repo == "aegis"
+    assert releases_api_url(gh) == "https://api.github.com/repos/beemdevelopment/aegis/releases?per_page=25"
+
+    let .Some(gh2) = parse_repo("https://github.com/imranr98/obtainium.git") else { assert false; return }
+    assert gh2.kind == .GitHub
+    assert gh2.repo == "obtainium"
+
+    let .Some(gl) = parse_repo("https://gitlab.com/AuroraOSS/AuroraStore") else { assert false; return }
+    assert gl.kind == .GitLab
+    assert releases_api_url(gl) == "https://gitlab.com/api/v4/projects/AuroraOSS%2FAuroraStore/releases?per_page=10"
+
+    let .Some(fj) = parse_repo("https://codeberg.org/comaps/comaps") else { assert false; return }
+    assert fj.kind == .Forgejo
+    assert fj.host == "codeberg.org"
+    assert releases_api_url(fj) == "https://codeberg.org/api/v1/repos/comaps/comaps/releases?limit=10"
+
+    let .Some(fd) = parse_repo("https://f-droid.org/en/packages/com.aurora.store/") else { assert false; return }
+    assert fd.kind == .FDroid
+    assert fd.package_id == "com.aurora.store"
+    assert releases_api_url(fd) == "https://f-droid.org/api/v1/packages/com.aurora.store"
+}
+
+test "parse_github_releases extracts non-draft releases and assets" {
+    let sample = "[{\"tag_name\":\"v3.4.0\",\"name\":\"Aegis v3.4.0\",\"draft\":false,\"prerelease\":false,\"assets\":[{\"name\":\"aegis-v3.4.0-arm64-v8a.apk\",\"browser_download_url\":\"https://example.com/aegis.apk\",\"size\":12345}]}]"
+    let rels = parse_github_releases(sample)
+    assert rels.len() == 1u64
+    assert rels[0u64].tag == "v3.4.0"
+    assert rels[0u64].assets.len() == 1u64
+    assert rels[0u64].assets[0u64].name == "aegis-v3.4.0-arm64-v8a.apk"
+}
+
+test "parse_fdroid_package extracts apk url from versionCode" {
+    let sample = "{\"packageName\":\"com.aurora.store\",\"suggestedVersionCode\":70,\"packages\":[{\"versionName\":\"4.6.4\",\"versionCode\":70}]}"
+    let rels = parse_fdroid_package("com.aurora.store", sample)
+    assert rels.len() == 1u64
+    assert rels[0u64].tag == "4.6.4"
+    assert rels[0u64].version_code == 70u64
+    assert rels[0u64].assets[0u64].url == "https://f-droid.org/repo/com.aurora.store_70.apk"
+}

@@ -1,0 +1,82 @@
+namespace transfuse_core
+
+test "save_form validates repo, saves pack, and emits release check" {
+    let s = AppCore.new()
+    s.now_sec = 1766553600u64
+    s.pick_search_result("", "github:beemdevelopment/aegis")
+    let _ = s.drain_actions()
+    assert s.save_form()
+    assert s.pack.apps.len() == 1u64
+    assert s.pack.apps[0u64].name == ""
+    assert display_name(s.pack.apps[0u64]) == "aegis"
+    assert s.pack.updated_at == 1766553600u64
+
+    let actions = s.drain_actions()
+    assert actions.len() == 2u64
+    assert actions[0u64].code == ACT_SAVE_PACK
+    assert actions[1u64].code == ACT_FETCH_RELEASE
+}
+
+test "release result selects arm64 apk and marks update ready" {
+    let s = AppCore.new()
+    s.device = DeviceProfile.from_csv("arm64-v8a,armeabi-v7a")
+    s.pack.apps.push(AppEntry { repo: "github:beemdevelopment/aegis", name: "Aegis" })
+    s.sync_runtime_len()
+
+    let body = "[{\"tag_name\":\"v3.4.0\",\"name\":\"v3.4.0\",\"draft\":false,\"prerelease\":false,\"assets\":[{\"name\":\"aegis-arm64-v8a.apk\",\"browser_download_url\":\"https://example.com/aegis.apk\",\"size\":100}]}]"
+    let w = std.json.Writer.new()
+    w.begin_object()
+    w.field_u64("index", 0u64)
+    w.field_bool("ok", true)
+    w.field_str("body", body)
+    w.end_object()
+
+    assert s.handle_external(EV_RELEASE_RESULT, w.finish())
+    assert s.runtime[0u64].status == .UpdateReady
+    assert s.runtime[0u64].latest_version == "v3.4.0"
+    assert s.runtime[0u64].latest_download_url == "https://example.com/aegis.apk"
+}
+
+test "gist result pulls remote pack when remote updated_at is newer" {
+    let s = AppCore.new()
+    s.pack.updated_at = 100u64
+
+    let remote_apps = Vec<AppEntry>.new()
+    remote_apps.push(AppEntry { repo: "fdroid:com.aurora.store", name: "Aurora" })
+    let remote_pack = PackConfig { version: 1u64, updated_at: 200u64, apps: remote_apps }
+
+    let w = std.json.Writer.new()
+    w.begin_object()
+    w.field_bool("ok", true)
+    w.field_str("gist_id", "abc123")
+    w.field_str("remote_json", encode_pack(remote_pack))
+    w.end_object()
+
+    assert s.handle_external(EV_GIST_RESULT, w.finish())
+    assert s.sync.gist_id == "abc123"
+    assert s.pack.apps.len() == 1u64
+    assert s.pack.apps[0u64].repo == "fdroid:com.aurora.store"
+}
+
+test "sorted_app_indices puts updates first, then installed, then uninstalled by name" {
+    let s = AppCore.new()
+    s.pack.apps.push(AppEntry { repo: "github:a/zeta" })
+    s.pack.apps.push(AppEntry { repo: "github:a/Beta" })
+    s.pack.apps.push(AppEntry { repo: "github:a/alpha" })
+    s.pack.apps.push(AppEntry { repo: "github:a/delta" })
+    s.sync_runtime_len()
+    s.runtime[0u64].installed_version = "1.0"
+    s.runtime[0u64].status = .UpToDate
+    s.runtime[1u64].installed_version = ""
+    s.runtime[2u64].installed_version = "1.0"
+    s.runtime[2u64].status = .UpdateReady
+    s.runtime[3u64].installed_version = "1.0"
+    s.runtime[3u64].status = .UpToDate
+
+    let ord = s.sorted_app_indices()
+    assert ord.len() == 4u64
+    assert ord[0u64] == 2u64
+    assert ord[1u64] == 3u64
+    assert ord[2u64] == 0u64
+    assert ord[3u64] == 1u64
+}

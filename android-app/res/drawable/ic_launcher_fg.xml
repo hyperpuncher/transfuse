@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <group
+        android:pivotX="54"
+        android:pivotY="54"
+        android:scaleX="0.74"
+        android:scaleY="0.74">
+
+        <!-- Left upright crimson drop -->
+        <path android:pathData="M43.5,24 C43.5,24 27,41.5 27,53 C27,62.3 34.4,69.8 43.5,69.8 C52.6,69.8 60,62.3 60,53 C60,41.5 43.5,24 43.5,24 Z">
+            <aapt:attr name="android:fillColor">
+                <gradient
+                    android:type="radial"
+                    android:centerX="37"
+                    android:centerY="42"
+                    android:gradientRadius="34"
+                    android:startColor="#FF6680"
+                    android:centerColor="#E11D48"
+                    android:endColor="#880E28" />
+            </aapt:attr>
+        </path>
+
+        <!-- Clean carved gap between drops -->
+        <path
+            android:pathData="M64.5,84 C64.5,84 81,66.5 81,55 C81,45.7 73.6,38.2 64.5,38.2 C55.4,38.2 48,45.7 48,55 C48,66.5 64.5,84 64.5,84 Z"
+            android:fillColor="#0A0A0A"
+            android:strokeColor="#0A0A0A"
+            android:strokeWidth="6.5" />
+
+        <!-- Right inverted bright pearl-white drop -->
+        <path android:pathData="M64.5,84 C64.5,84 81,66.5 81,55 C81,45.7 73.6,38.2 64.5,38.2 C55.4,38.2 48,45.7 48,55 C48,66.5 64.5,84 64.5,84 Z">
+            <aapt:attr name="android:fillColor">
+                <gradient
+                    android:type="radial"
+                    android:centerX="58"
+                    android:centerY="47"
+                    android:gradientRadius="38"
+                    android:startColor="#FFFFFF"
+                    android:centerColor="#F2F2F2"
+                    android:endColor="#B5B5B5" />
+            </aapt:attr>
+        </path>
+    </group>
+</vector>

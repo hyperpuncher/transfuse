@@ -1,0 +1,61 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://transfuse.dev/schema/transfuse.schema.json",
+  "title": "Transfuse App Pack",
+  "description": "Flat list of Android apps tracked by Transfuse with top-level LWW timestamp.",
+  "type": "object",
+  "required": ["version", "updated_at", "apps"],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "description": "Optional JSON Schema URI."
+    },
+    "version": {
+      "type": "integer",
+      "const": 1,
+      "description": "Config format version."
+    },
+    "updated_at": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Unix epoch seconds of the latest edit (whole-file LWW)."
+    },
+    "apps": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["repo"],
+        "additionalProperties": false,
+        "properties": {
+          "repo": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Repo shorthand or URL (github:owner/repo, gitlab:owner/repo, forgejo:host/owner/repo, fdroid:pkg.id, or https://...)."
+          },
+          "name": {
+            "type": "string",
+            "description": "Optional display name override."
+          },
+          "package_id": {
+            "type": "string",
+            "description": "Android applicationId once known or installed."
+          },
+          "filter": {
+            "type": "string",
+            "description": "Optional regex or substring filter for APK asset names."
+          },
+          "title_filter": {
+            "type": "string",
+            "description": "Optional regex or substring filter for release titles/tags."
+          },
+          "prerelease": {
+            "type": "boolean",
+            "default": false,
+            "description": "Allow pre-release builds."
+          }
+        }
+      }
+    }
+  }
+}

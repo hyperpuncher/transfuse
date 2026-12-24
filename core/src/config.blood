@@ -1,0 +1,149 @@
+namespace transfuse_core
+
+pub const SCHEMA_URI: str = "https://transfuse.dev/schema/transfuse.schema.json"
+pub const CONFIG_VERSION: u64 = 1u64
+
+@derive(Eq, Show)
+pub struct AppEntry {
+    pub repo: str = ""
+    pub name: str = ""
+    pub package_id: str = ""
+    pub filter: str = ""
+    pub title_filter: str = ""
+    pub prerelease: bool = false
+}
+
+@derive(Eq, Show)
+pub struct PackConfig {
+    pub version: u64 = CONFIG_VERSION
+    pub updated_at: u64 = 0u64
+    pub apps: Vec<AppEntry> = Vec.new()
+}
+
+@derive(Eq, Show)
+pub struct SyncSettings {
+    pub gist_token: str = ""
+    pub gist_id: str = ""
+    pub auto_update_hours: u64 = 6u64
+}
+
+@derive(Copy, Eq, Show)
+pub enum SyncDecision {
+    UseLocal
+    UseRemote
+    Equal
+}
+
+pub fn lww_decide(local_ts: u64, remote_ts: u64) -> SyncDecision {
+    if local_ts > remote_ts {
+        .UseLocal
+    } else if remote_ts > local_ts {
+        .UseRemote
+    } else {
+        .Equal
+    }
+}
+
+pub fn default_name_for_repo(repo: str) -> str {
+    match parse_repo(repo) {
+        .Some(p) => default_name(p)
+        .None => repo.clone()
+    }
+}
+
+pub fn display_name(a: AppEntry) -> str {
+    if a.name.len > 0u64 { a.name.clone() } else { default_name_for_repo(a.repo) }
+}
+
+pub fn encode_pack(cfg: PackConfig) -> str {
+    let w = std.json.Writer.new()
+    w.begin_object()
+    w.field_str("$$schema", SCHEMA_URI)
+    w.field_u64("version", cfg.version)
+    w.field_u64("updated_at", cfg.updated_at)
+    w.key("apps")
+    w.begin_array()
+    for i in 0u64..cfg.apps.len() {
+        let a = cfg.apps[i]
+        w.begin_object()
+        w.field_str("repo", a.repo)
+        if a.name.len > 0u64 && a.name != default_name_for_repo(a.repo) {
+            w.field_str("name", a.name)
+        }
+        if a.package_id.len > 0u64 {
+            w.field_str("package_id", a.package_id)
+        }
+        if a.filter.len > 0u64 {
+            w.field_str("filter", a.filter)
+        }
+        if a.title_filter.len > 0u64 {
+            w.field_str("title_filter", a.title_filter)
+        }
+        if a.prerelease {
+            w.field_bool("prerelease", true)
+        }
+        w.end_object()
+    }
+    w.end_array()
+    w.end_object()
+    w.finish()
+}
+
+pub fn decode_pack(text: str) -> PackConfig fails { std.json.Bad } {
+    let raw = std.bytes.of_str(text)
+    let c = std.json.Cursor.new(raw.view_of())
+    let version = c.u64_or("version", CONFIG_VERSION)?
+    let updated_at = c.u64_or("updated_at", 0u64)?
+    let apps = Vec<AppEntry>.new()
+    let opt_apps = c.get_field("apps")?
+    match opt_apps {
+        .Some(arr) => {
+            let it = arr
+            while true {
+                let next = it.next_elem()?
+                match next {
+                    .None => break
+                    .Some(elem) => {
+                        let repo = elem.str_or("repo", "")?
+                        if repo.len > 0u64 {
+                            let name = elem.str_or("name", "")?
+                            let package_id = elem.str_or("package_id", "")?
+                            let filter = elem.str_or("filter", "")?
+                            let title_filter = elem.str_or("title_filter", "")?
+                            let prerelease = elem.bool_or("prerelease", false)?
+                            apps.push(AppEntry {
+                                repo,
+                                name,
+                                package_id,
+                                filter,
+                                title_filter,
+                                prerelease,
+                            })
+                        }
+                    }
+                }
+            }
+        }
+        .None => {}
+    }
+    PackConfig { version, updated_at, apps }
+}
+
+pub fn encode_sync_settings(s: SyncSettings) -> str {
+    let w = std.json.Writer.new()
+    w.begin_object()
+    w.field_str("gist_token", s.gist_token)
+    w.field_str("gist_id", s.gist_id)
+    w.field_u64("auto_update_hours", s.auto_update_hours)
+    w.end_object()
+    w.finish()
+}
+
+pub fn decode_sync_settings(text: str) -> SyncSettings fails { std.json.Bad } {
+    let raw = std.bytes.of_str(text)
+    let c = std.json.Cursor.new(raw.view_of())
+    let gist_token = c.str_or("gist_token", "")?
+    let gist_id = c.str_or("gist_id", "")?
+    let auto_update_hours = c.u64_or("auto_update_hours", 6u64)?
+    SyncSettings { gist_token, gist_id, auto_update_hours }
+}

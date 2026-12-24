@@ -1,0 +1,138 @@
+namespace transfuse_app
+
+/// GPU texture handles for all official Lucide SVGs rendered via pure-Blood `pkg/svg`.
+@derive(Copy, Eq)
+pub struct IconAtlas {
+    pub brand: u32 = 0u32
+    pub plus_dark: u32 = 0u32
+    pub settings_light: u32 = 0u32
+    pub refresh_light: u32 = 0u32
+    pub refresh_muted: u32 = 0u32
+    pub arrow_left_light: u32 = 0u32
+    pub chevron_subtle: u32 = 0u32
+    pub star_subtle: u32 = 0u32
+    pub search_dark: u32 = 0u32
+    pub arrow_up_right_muted: u32 = 0u32
+    pub package_muted: u32 = 0u32
+    pub check_on_primary: u32 = 0u32
+    pub x_light: u32 = 0u32
+    pub download_fg: u32 = 0u32
+}
+
+priv const SVG_PLUS: str = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" fill=\"none\" stroke=\"currentColor\" stroke-linecap=\"round\" stroke-linejoin=\"round\" stroke-width=\"2\" viewBox=\"0 0 24 24\"><path d=\"M5 12h14m-7-7v14\"/></svg>"
+priv const SVG_SETTINGS: str = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" fill=\"none\" stroke=\"currentColor\" stroke-linecap=\"round\" stroke-linejoin=\"round\" stroke-width=\"2\" viewBox=\"0 0 24 24\"><path d=\"M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915\"/><circle cx=\"12\" cy=\"12\" r=\"3\"/></svg>"
+priv const SVG_REFRESH: str = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" fill=\"none\" stroke=\"currentColor\" stroke-linecap=\"round\" stroke-linejoin=\"round\" stroke-width=\"2\" viewBox=\"0 0 24 24\"><path d=\"M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8\"/><path d=\"M21 3v5h-5m5 4a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16\"/><path d=\"M8 16H3v5\"/></svg>"
+priv const SVG_ARROW_LEFT: str = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" fill=\"none\" stroke=\"currentColor\" stroke-linecap=\"round\" stroke-linejoin=\"round\" stroke-width=\"2\" viewBox=\"0 0 24 24\"><path d=\"m12 19-7-7 7-7m7 7H5\"/></svg>"
+priv const SVG_CHEVRON_RIGHT: str = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" fill=\"none\" stroke=\"currentColor\" stroke-linecap=\"round\" stroke-linejoin=\"round\" stroke-width=\"2\" viewBox=\"0 0 24 24\"><path d=\"m9 18 6-6-6-6\"/></svg>"
+priv const SVG_STAR: str = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" fill=\"none\" stroke=\"currentColor\" stroke-linecap=\"round\" stroke-linejoin=\"round\" stroke-width=\"2\" viewBox=\"0 0 24 24\"><path d=\"M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.12 2.12 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.12 2.12 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.12 2.12 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.12 2.12 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.12 2.12 0 0 0 1.597-1.16z\"/></svg>"
+priv const SVG_DOWNLOAD: str = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" fill=\"none\" stroke=\"currentColor\" stroke-linecap=\"round\" stroke-linejoin=\"round\" stroke-width=\"2\" viewBox=\"0 0 24 24\"><path d=\"M12 15V3m9 12v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4\"/><path d=\"m7 10 5 5 5-5\"/></svg>"
+priv const SVG_PACKAGE: str = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" fill=\"none\" stroke=\"currentColor\" stroke-linecap=\"round\" stroke-linejoin=\"round\" stroke-width=\"2\" viewBox=\"0 0 24 24\"><path d=\"M11 21.73a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73zm1 .27V12\"/><path d=\"M3.29 7 12 12l8.71-5M7.5 4.27l9 5.15\"/></svg>"
+priv const SVG_CHECK: str = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" fill=\"none\" stroke=\"currentColor\" stroke-linecap=\"round\" stroke-linejoin=\"round\" stroke-width=\"2\" viewBox=\"0 0 24 24\"><path d=\"M20 6 9 17l-5-5\"/></svg>"
+priv const SVG_X: str = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" fill=\"none\" stroke=\"currentColor\" stroke-linecap=\"round\" stroke-linejoin=\"round\" stroke-width=\"2\" viewBox=\"0 0 24 24\"><path d=\"M18 6 6 18M6 6l12 12\"/></svg>"
+priv const SVG_ARROW_UP_RIGHT: str = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" fill=\"none\" stroke=\"currentColor\" stroke-linecap=\"round\" stroke-linejoin=\"round\" stroke-width=\"2\" viewBox=\"0 0 24 24\"><path d=\"M7 7h10v10M7 17 17 7\"/></svg>"
+priv const SVG_SEARCH: str = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" fill=\"none\" stroke=\"currentColor\" stroke-linecap=\"round\" stroke-linejoin=\"round\" stroke-width=\"2\" viewBox=\"0 0 24 24\"><path d=\"m21 21-4.34-4.34\"/><circle cx=\"11\" cy=\"11\" r=\"8\"/></svg>"
+
+priv fn upload_lucide(handle: u64, existing: u32, tpl: str, hex_color: str, dim: u64) -> u32 needs { ui.WindowHost } {
+    let colored = std.text.replace(tpl, "currentColor", hex_color)
+    let raw = std.bytes.of_str(colored)
+    let surf = try { svg.render(raw.view_of(), dim, dim)? } catch { _ => return existing }
+    ui.WindowHost.image(handle, existing.to_u64(), surf.pixels.view_of(), surf.width, surf.height).to_u32()
+}
+
+pub fn draw_icon_tex<Msg>(mut v: ui.View<Msg>, key: str, sz: f32, tex: u32) {
+    if tex > 0u32 {
+        v.image(key, ui.Size { w: sz, h: sz }, ui.ImageId { raw: tex })
+    }
+}
+
+priv fn clamp01(x: f32) -> f32 {
+    if x < 0.0 { 0.0 } else if x > 1.0 { 1.0 } else { x }
+}
+
+priv fn lerp_u8(a: f32, b: f32, t: f32) -> u8 {
+    let v = a + (b - a) * clamp01(t)
+    if v <= 0.0 { 0u8 } else if v >= 255.0 { 255u8 } else { v.to_u64().to_u8() }
+}
+
+priv fn sd_drop_up(x: f32, y: f32, cx: f32, cy: f32, r: f32, tip_h: f32) -> f32 {
+    let px = std.f32.abs(x - cx)
+    let py = cy - y
+    let sina = r / tip_h
+    let cosa = std.f32.sqrt(1.0 - sina * sina)
+    let d_disc = std.f32.sqrt(px * px + py * py) - r
+    let chord_y = r * sina
+    if py <= chord_y { return d_disc }
+    let tx = px
+    let ty = py - tip_h
+    let edge_d = tx * cosa + ty * sina
+    let along = -tx * sina + ty * cosa
+    if along > 0.0 { return std.f32.sqrt(tx * tx + ty * ty) }
+    edge_d
+}
+
+priv fn sd_drop_down(x: f32, y: f32, cx: f32, cy: f32, r: f32, tip_h: f32) -> f32 {
+    sd_drop_up(x, 2.0 * cy - y, cx, cy, r, tip_h)
+}
+
+priv fn upload_brand_icon(handle: u64) -> u32 needs { ui.WindowHost } {
+    let dim = 160u64
+    let buf = Vec<u8>.with_capacity(dim * dim * 4u64)
+    let scale = 108.0 / 160.0
+    let aa = 1.0 * scale
+    for yi in 0u64..dim {
+        let vy = (yi.to_f32() + 0.5) * scale
+        for xi in 0u64..dim {
+            let vx = (xi.to_f32() + 0.5) * scale
+            let d_red = sd_drop_up(vx, vy, 42.0, 54.0, 16.5, 30.0)
+            let d_wht = sd_drop_down(vx, vy, 66.0, 54.0, 16.5, 30.0)
+            let d_gap = d_wht - 3.2
+            let a_wht = clamp01(0.5 - d_wht / aa)
+            let a_red = clamp01(0.5 - d_red / aa) * clamp01(0.5 + d_gap / aa)
+            let out_a = clamp01(a_wht + a_red * (1.0 - a_wht))
+            if out_a <= 0.002 {
+                buf.push(0u8); buf.push(0u8); buf.push(0u8); buf.push(0u8)
+            } else {
+                let rdx = vx - 36.0
+                let rdy = vy - 43.0
+                let rt = clamp01(std.f32.sqrt(rdx * rdx + rdy * rdy) / 34.0)
+                let rr = if rt < 0.48 { 255.0 + (225.0 - 255.0) * (rt / 0.48) } else { 225.0 + (136.0 - 225.0) * ((rt - 0.48) / 0.52) }
+                let rg = if rt < 0.48 { 102.0 + (29.0 - 102.0) * (rt / 0.48) } else { 29.0 + (14.0 - 29.0) * ((rt - 0.48) / 0.52) }
+                let rb = if rt < 0.48 { 128.0 + (72.0 - 128.0) * (rt / 0.48) } else { 72.0 + (40.0 - 72.0) * ((rt - 0.48) / 0.52) }
+                let wdx = vx - 60.0
+                let wdy = vy - 47.0
+                let wt = clamp01(std.f32.sqrt(wdx * wdx + wdy * wdy) / 38.0)
+                let wv = if wt < 0.6 { 255.0 + (242.0 - 255.0) * (wt / 0.6) } else { 242.0 + (181.0 - 242.0) * ((wt - 0.6) / 0.4) }
+                let w_contrib = a_wht / out_a
+                buf.push(lerp_u8(rr, wv, w_contrib))
+                buf.push(lerp_u8(rg, wv, w_contrib))
+                buf.push(lerp_u8(rb, wv, w_contrib))
+                buf.push(lerp_u8(0.0, 255.0, out_a))
+            }
+        }
+    }
+    ui.WindowHost.image(handle, 0u64, buf.view_of(), dim, dim).to_u32()
+}
+
+pub fn upload_icon_atlas(handle: u64, dark: bool, prev: IconAtlas) -> IconAtlas needs { ui.WindowHost } {
+    let c_on_prim = if dark { "#0A0A0A" } else { "#FAFAFA" }
+    let c_fg = if dark { "#F5F5F5" } else { "#111111" }
+    let c_mut = if dark { "#8A8A8A" } else { "#6B7280" }
+    let c_sub = if dark { "#525252" } else { "#9CA3AF" }
+    let brand_id = if prev.brand > 0u32 { prev.brand } else { upload_brand_icon(handle) }
+    IconAtlas {
+        brand: brand_id,
+        plus_dark: upload_lucide(handle, prev.plus_dark, SVG_PLUS, c_on_prim, 64u64),
+        settings_light: upload_lucide(handle, prev.settings_light, SVG_SETTINGS, c_fg, 64u64),
+        refresh_light: upload_lucide(handle, prev.refresh_light, SVG_REFRESH, c_fg, 64u64),
+        refresh_muted: upload_lucide(handle, prev.refresh_muted, SVG_REFRESH, c_mut, 64u64),
+        arrow_left_light: upload_lucide(handle, prev.arrow_left_light, SVG_ARROW_LEFT, c_fg, 64u64),
+        chevron_subtle: upload_lucide(handle, prev.chevron_subtle, SVG_CHEVRON_RIGHT, c_sub, 64u64),
+        star_subtle: upload_lucide(handle, prev.star_subtle, SVG_STAR, c_sub, 48u64),
+        search_dark: upload_lucide(handle, prev.search_dark, SVG_SEARCH, c_on_prim, 64u64),
+        arrow_up_right_muted: upload_lucide(handle, prev.arrow_up_right_muted, SVG_ARROW_UP_RIGHT, c_mut, 48u64),
+        package_muted: upload_lucide(handle, prev.package_muted, SVG_PACKAGE, c_sub, 96u64),
+        check_on_primary: upload_lucide(handle, prev.check_on_primary, SVG_CHECK, c_on_prim, 48u64),
+        x_light: upload_lucide(handle, prev.x_light, SVG_X, c_fg, 64u64),
+        download_fg: upload_lucide(handle, prev.download_fg, SVG_DOWNLOAD, c_fg, 64u64),
+    }
+}

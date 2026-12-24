@@ -1,0 +1,51 @@
+namespace transfuse_app
+
+pub const EV_EDIT: u32 = 260u32
+pub const EV_SUBMIT: u32 = 261u32
+
+priv fn presented_field<Msg>(s: ui.android.Surface<Msg>, id: ui.Id) -> Option<ui.engine.FieldBinding> {
+    for field in s.inner.window.slab.v.fields {
+        if field.id == id { return .Some(field) }
+    }
+    .None
+}
+
+/// Serialize the focused field descriptor for BloodEditor.java.
+pub fn write_native_editor<Msg>(
+    s: ui.android.Surface<Msg>,
+    id: ui.Id,
+    value: str,
+    rev: u64,
+    anchor: u32,
+    caret: u32,
+    size_dp: f32,
+    fg_rgb: u32,
+    kb_kind: u32,
+    action_kind: u32,
+    mut out: [u8],
+) -> u64 {
+    if s.inner.window.focused() != id { return 0u64 }
+    let .Some(f) = presented_field(s, id) else { return 0u64 }
+    if f.read_only { return 0u64 }
+    let n = f.node.to_u64()
+    let shown = s.inner.window.slab.shown
+    let r = ui.engine.button_text_rect(shown.presented[n], shown.style[n].pad)
+    let clip = ui.engine.clip_to(shown.clip[n], r)
+    let size = 80u64 + value.len
+    if out.len() < size { return size }
+    std.bytes.store_u64_le_slice(mut out, 0u64, id.bits)
+    std.bytes.store_u64_le_slice(mut out, 8u64, rev)
+    std.bytes.store_u32_le_slice(mut out, 16u64, anchor)
+    std.bytes.store_u32_le_slice(mut out, 20u64, caret)
+    let lh = size_dp * 1.35
+    let rects = [r.x, r.y, r.w, r.h, clip.x, clip.y, clip.w, clip.h, size_dp, lh]
+    for i in 0u64..10u64 {
+        std.bytes.store_u32_le_slice(mut out, 24u64 + 4u64 * i, std.f32.to_bits(rects[i]))
+    }
+    std.bytes.store_u32_le_slice(mut out, 64u64, fg_rgb)
+    std.bytes.store_u32_le_slice(mut out, 68u64, 0u32)
+    std.bytes.store_u32_le_slice(mut out, 72u64, kb_kind)
+    std.bytes.store_u32_le_slice(mut out, 76u64, action_kind)
+    for i in 0u64..value.len { out[80u64 + i] = value.byte(i) }
+    size
+}

@@ -1,0 +1,448 @@
+namespace transfuse_app
+
+priv fn draw_app_row(m: AppModel, p: Palette, i: u64, is_last: bool, sz_small: f32, sz_tag: f32, mut v: ui.View<Msg>) {
+    let app = m.core.pack.apps[i]
+    let rt = if i < m.core.runtime.len() { m.core.runtime[i].clone() } else { transfuse_core.AppRuntime {} }
+    let is_sel = m.selecting && i < m.selected.len() && m.selected[i]
+    let row_bg = if is_sel { v.style(ui.Style { bg: .Some(p.surface2), clip_children: true }) } else { v.style(ui.Style { clip_children: true }) }
+
+    let inner_st = v.style(ui.Style { pressed_bg: .Some(p.fg.with_alpha(0.08)) })
+    v.col("row_${i}", ui.Box { w: .Fill, style: row_bg }) { mut v =>
+        v.row("inner", ui.Box { w: .Fill, h: .Fixed(72.0), align: .Center, gap: 14.0, pad: ui.Insets.xy(16.0, 0.0), style: inner_st }) { mut v =>
+            v.on_click(if m.selecting { Msg.ToggleSelect(i) } else { Msg.EditApp(i) })
+            draw_app_icon(mut v, m, i, 42.0, 36.0)
+            v.col("meta", ui.Box { w: .Fill, gap: 3.0 }) { mut v =>
+                v.row("nline", ui.Box { w: .Hug, align: .Center, gap: 8.0 }) { mut v =>
+                    v.text("name", transfuse_core.display_name(app), v.style(ui.Style { color: .Some(p.fg), font: ui.Font.sized(16.0 * m.font_scale, 1u8) }))
+                    let tag_st = v.style(ui.Style {
+                        bg: .Some(p.bg), radius: 6.0,
+                        pad: ui.Insets.xy(6.0, 1.5), color: .Some(p.muted), font: ui.Font.sized(sz_tag, 4u8),
+                    })
+                    v.text("src", source_badge_for(app.repo), tag_st)
+                }
+                let show_dot = match rt.status {
+                    .Idle => false
+                    .UpToDate => false
+                    .UpdateReady => rt.installed_version.len > 0u64
+                    _ => true
+                }
+                let dot_col = match rt.status {
+                    .UpdateReady => p.ok
+                    .Error => p.err
+                    _ => p.warn
+                }
+                v.row("sline", ui.Box { w: .Hug, align: .Center, gap: 6.0 }) { mut v =>
+                    if show_dot {
+                        v.rect("dot", ui.Box { w: .Fixed(6.0), h: .Fixed(6.0), style: v.style(ui.Style { bg: .Some(dot_col), radius: 3.0 }) })
+                    }
+                    v.text("sub", status_subtitle(rt), v.style(ui.Style { color: .Some(p.muted), font: ui.Font.sized(sz_small, 0u8) }))
+                }
+            }
+            if m.selecting {
+                let chk_st = v.style(ui.Style {
+                    bg: .Some(if is_sel { p.fg } else { ui.Color.clear() }),
+                    border: .Some(if is_sel { p.fg } else { p.subtle }),
+                    border_w: 1.5,
+                    radius: 11.0,
+                })
+                v.row("chk_slot", ui.Box { w: .Fixed(44.0), h: .Fixed(44.0), align: .Center, justify: .Center }) { mut v =>
+                    v.row("chk", ui.Box { w: .Fixed(22.0), h: .Fixed(22.0), align: .Center, justify: .Center, style: chk_st }) { mut v =>
+                        if is_sel { draw_icon_tex(mut v, "chk_ic", 14.0, m.icons.check_on_primary) }
+                    }
+                }
+            } else {
+                if needs_install(rt) {
+                    draw_icon_btn(mut v, p, "act", false, false, m.icons.download_fg, 19.0, .InstallOne(i))
+                } else {
+                    draw_icon_btn(mut v, p, "act", false, true, m.icons.chevron_subtle, 18.0, .EditApp(i))
+                }
+            }
+        }
+        if rt.status is .Downloading {
+            let pct_w = (rt.progress.to_f32() / 100.0) * 320.0
+            v.row("pbar", ui.Box { w: .Fill, h: .Fixed(2.0), style: v.style(ui.Style { bg: .Some(p.border) }) }) { mut v =>
+                v.rect("pfill", ui.Box { w: .Fixed(pct_w), h: .Fixed(2.0), style: v.style(ui.Style { bg: .Some(p.fg) }) })
+            }
+        } else if !is_last {
+            draw_inset_hairline(mut v, p, "hl", 72.0)
+        }
+    }
+}
+
+priv fn draw_apps_screen(m: AppModel, mut v: ui.View<Msg>) {
+    let p = palette_of(m.dark)
+    let sz_body = 15.0 * m.font_scale
+    let sz_small = 12.5 * m.font_scale
+    let sz_tag = 10.5 * m.font_scale
+    let total = m.core.pack.apps.len()
+    let updates = 0u64
+    for rt in m.core.runtime {
+        if (rt.status is .UpdateReady) && rt.installed_version.len > 0u64 { updates += 1u64 }
+    }
+    let upd_word = if updates == 1u64 { "update" } else { "updates" }
+
+    let sel_count = 0u64
+    if m.selecting {
+        for i in 0u64..total {
+            if i < m.selected.len() && m.selected[i] { sel_count += 1u64 }
+        }
+    }
+
+    v.stack("apps_stack", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        v.col("apps_col", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            if m.selecting {
+                v.row("hdr", ui.Box { w: .Fill, h: .Fixed(60.0), align: .Center, pad: ui.Insets { left: 8.0, top: 0.0, right: 16.0, bottom: 0.0, specified: true } }) { mut v =>
+                    v.row("sel_l", ui.Box { w: .Hug, align: .Center, gap: 6.0 }) { mut v =>
+                        draw_icon_btn(mut v, p, "btn_xsel", false, true, m.icons.x_light, 20.0, .ExitSelect)
+                        v.text("sel_cnt", "${sel_count} selected", v.style(ui.Style { color: .Some(p.fg), font: ui.Font.sized(16.0 * m.font_scale, 1u8) }))
+                    }
+                    draw_spacer(mut v, "hdr_sp")
+                    v.row("sel_acts", ui.Box { w: .Hug, gap: 8.0, align: .Center }) { mut v =>
+                        draw_pill_btn(mut v, p, "btn_sall", if sel_count == total && total > 0u64 { "none" } else { "all" }, false, false, sz_small, .SelectAll)
+                        if sel_count > 0u64 {
+                            draw_pill_btn(mut v, p, "btn_sinst", "install (${sel_count})", true, false, sz_small, .InstallSelected)
+                        }
+                    }
+                }
+            } else {
+                v.row("hdr", ui.Box { w: .Fill, h: .Fixed(60.0), align: .Center, pad: ui.Insets { left: 20.0, top: 0.0, right: 10.0, bottom: 0.0, specified: true } }) { mut v =>
+                    if updates > 0u64 {
+                        v.text("meta", "${updates} ${upd_word}", v.style(ui.Style { color: .Some(p.muted), font: ui.Font.sized(13.5 * m.font_scale, 1u8) }))
+                    }
+                    draw_spacer(mut v, "hdr_sp")
+                    draw_icon_btn(mut v, p, "btn_cfg", false, true, m.icons.settings_light, 22.0, .OpenSettings)
+                }
+            }
+
+            if m.pull_dp > 6.0 && total > 0u64 {
+                let ready = m.pull_dp >= 48.0
+                let alpha = std.num.min<f32>(1.0, (m.pull_dp - 6.0) / 36.0)
+                let ptr_st = v.style(ui.Style { clip_children: true, opacity: alpha })
+                let p_st = v.style(ui.Style { color: .Some(if ready { p.fg } else { p.muted }), font: ui.Font.sized(sz_small, 0u8) })
+                v.row("ptr", ui.Box { w: .Fill, h: .Fixed(m.pull_dp), align: .Center, justify: .Center, gap: 8.0, style: ptr_st }) { mut v =>
+                    draw_icon_tex(mut v, "ptr_ic", 16.0, if ready { m.icons.refresh_light } else { m.icons.refresh_muted })
+                    v.text("ptr_t", if ready { "release to check" } else { "pull to refresh" }, p_st)
+                }
+            }
+
+            if total == 0u64 {
+                v.col("empty_wrap", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, gap: 16.0, pad: ui.Insets.all(28.0) }) { mut v =>
+                    let mark_st = v.style(ui.Style { bg: .Some(p.surface), radius: 22.0 })
+                    v.row("mark_box", ui.Box { w: .Fixed(76.0), h: .Fixed(76.0), align: .Center, justify: .Center, style: mark_st }) { mut v =>
+                        draw_icon_tex(mut v, "brand_ic", 54.0, m.icons.brand)
+                    }
+                    v.text("et", "no apps tracked yet", v.style(ui.Style { color: .Some(p.fg), font: ui.Font.sized(20.0 * m.font_scale, 2u8), text_align: .Some(.Center) }))
+                    v.col("ed_wrap", ui.Box { w: .Fixed(264.0), align: .Center }) { mut v =>
+                        v.text("ed", "search github, gitlab, forgejo, or f-droid to install and auto-update apps silently.", v.style(ui.Style { color: .Some(p.muted), font: ui.Font.sized(13.5 * m.font_scale, 0u8), text_align: .Some(.Center) }))
+                    }
+                    v.col("e_acts", ui.Box { w: .Fixed(256.0), gap: 10.0, align: .Center }) { mut v =>
+                        draw_full_btn(mut v, p, "e_add", "+ add app", true, false, sz_body, .OpenAddSearch)
+                        v.row("e_sec", ui.Box { w: .Fill, gap: 10.0 }) { mut v =>
+                            draw_full_btn(mut v, p, "e_imp", "import", false, false, sz_small, .ImportPack)
+                            draw_full_btn(mut v, p, "e_gist", "gist", false, false, sz_small, .OpenSettings)
+                        }
+                    }
+                }
+                return
+            }
+
+            let order = m.core.sorted_app_indices()
+            let inst_ids = Vec<u64>.new()
+            let uninst_ids = Vec<u64>.new()
+            for idx in order {
+                let is_inst = idx < m.core.runtime.len() && m.core.runtime[idx].installed_version.len > 0u64
+                if is_inst { inst_ids.push(idx) } else { uninst_ids.push(idx) }
+            }
+
+            let card_st = v.style(ui.Style { bg: .Some(p.surface), radius: 20.0, clip_children: true })
+
+            v.scroll("list", ui.Box { w: .Fill, h: .Fill, gap: 14.0, pad: ui.Insets { left: 16.0, top: 4.0, right: 16.0, bottom: 96.0, specified: true } }) { mut v =>
+                if updates > 0u64 {
+                    let sum_st = v.style(ui.Style { bg: .Some(p.surface), radius: 20.0, clip_children: true, fade_enter: true })
+                    v.row("sum", ui.Box { w: .Fill, align: .Center, pad: ui.Insets.xy(16.0, 12.0), style: sum_st }) { mut v =>
+                        v.text("s_lbl", "${updates} ${upd_word} ready", v.style(ui.Style { color: .Some(p.fg), font: ui.Font.sized(14.0 * m.font_scale, 1u8) }))
+                        draw_spacer(mut v, "sum_sp")
+                        draw_pill_btn(mut v, p, "upd_all", "update all", true, false, sz_small, .UpdateAll)
+                    }
+                }
+
+                if inst_ids.len() > 0u64 {
+                    v.col("grp_inst", ui.Box { w: .Fill, style: card_st }) { mut v =>
+                        for k in 0u64..inst_ids.len() {
+                            draw_app_row(m, p, inst_ids[k], k + 1u64 == inst_ids.len(), sz_small, sz_tag, mut v)
+                        }
+                    }
+                }
+
+                if uninst_ids.len() > 0u64 {
+                    v.col("grp_uninst", ui.Box { w: .Fill, style: card_st }) { mut v =>
+                        for k in 0u64..uninst_ids.len() {
+                            draw_app_row(m, p, uninst_ids[k], k + 1u64 == uninst_ids.len(), sz_small, sz_tag, mut v)
+                        }
+                    }
+                }
+            }
+        }
+
+        // Material 3 bottom-right FAB
+        if total > 0u64 && !m.selecting {
+            v.col("fab_wrap", ui.Box { w: .Fill, h: .Fill, align: .End, justify: .End, pad: ui.Insets.all(20.0) }) { mut v =>
+                draw_fab(mut v, p, "fab_add", m.icons.plus_dark, .OpenAddSearch)
+            }
+        }
+    }
+}
+
+priv fn draw_add_search_screen(m: AppModel, mut v: ui.View<Msg>) {
+    let p = palette_of(m.dark)
+    let sz_body = 14.5 * m.font_scale
+    let sz_small = 12.5 * m.font_scale
+    let fs_q = field_spec_for(mut v, p, sz_body, m.core.search_query.len == 0u64, m.focused_id == id_search())
+
+    draw_sub_topbar(mut v, m, "add app", .Back) { mut v =>
+        draw_icon_btn(mut v, p, "go_search", true, false, m.icons.search_dark, 19.0, .RunSearch)
+    }
+
+    v.col("sbox", ui.Box { w: .Fill, gap: 10.0, pad: ui.Insets { left: 16.0, top: 4.0, right: 16.0, bottom: 12.0, specified: true } }) { mut v =>
+        v.field("q", "search apps or paste repo url...", m.core.search_query, fs_q, { move s => Msg.SetQuery(move s) })
+        v.row("chips", ui.Box { w: .Fill, gap: 8.0 }) { mut v =>
+            draw_chip(mut v, p, "c_all", "all", m.core.search_source == "all", sz_small, "all")
+            draw_chip(mut v, p, "c_gh", "github", m.core.search_source == "gh", sz_small, "gh")
+            draw_chip(mut v, p, "c_gl", "gitlab", m.core.search_source == "gl", sz_small, "gl")
+            draw_chip(mut v, p, "c_fd", "f-droid", m.core.search_source == "fd", sz_small, "fd")
+        }
+    }
+
+    let q = std.text.trim(m.core.search_query)
+    let is_direct = q.contains("/") || q.contains(":")
+    let card_st = v.style(ui.Style { bg: .Some(p.surface), radius: 20.0, clip_children: true })
+
+    v.scroll("results", ui.Box { w: .Fill, h: .Fill, gap: 12.0, pad: ui.Insets.xy(16.0, 4.0) }) { mut v =>
+        if is_direct {
+            let dir_st = v.style(ui.Style { bg: .Some(p.surface), pressed_bg: .Some(p.fg.with_alpha(0.08)), radius: 20.0, clip_children: true })
+            v.row("direct", ui.Box { w: .Fill, align: .Center, gap: 12.0, pad: ui.Insets.xy(16.0, 14.0), style: dir_st }) { mut v =>
+                v.on_click(.PickDirectQuery)
+                v.col("dm", ui.Box { w: .Fill, gap: 3.0 }) { mut v =>
+                    v.text("dq", q, v.style(ui.Style { color: .Some(p.fg), font: ui.Font.sized(sz_body, 1u8) }))
+                    v.text("dd", "add repository directly and resolve apk", v.style(ui.Style { color: .Some(p.muted), font: ui.Font.sized(sz_small, 0u8) }))
+                }
+                draw_pill_btn(mut v, p, "dadd", "+ add", true, false, sz_small, .PickDirectQuery)
+            }
+        }
+
+        if m.core.search_busy {
+            v.row("busy", ui.Box { w: .Fill, pad: ui.Insets.all(24.0), justify: .Center }) { mut v =>
+                v.text("bt", "searching...", v.style(ui.Style { color: .Some(p.muted), font: ui.Font.sized(sz_small, 0u8) }))
+            }
+        } else if m.core.search_results.len() > 0u64 {
+            v.col("res_card", ui.Box { w: .Fill, style: card_st }) { mut v =>
+                for i in 0u64..m.core.search_results.len() {
+                    let r = m.core.search_results[i]
+                    v.col("res_${i}", ui.Box { w: .Fill }) { mut v =>
+                        let ri_st = v.style(ui.Style { pressed_bg: .Some(p.fg.with_alpha(0.08)) })
+                        v.row("ri", ui.Box { w: .Fill, align: .Center, gap: 12.0, pad: ui.Insets.xy(16.0, 14.0), style: ri_st }) { mut v =>
+                            v.on_click(.PickSearchResult(i))
+                            v.col("rm", ui.Box { w: .Fill, gap: 3.0 }) { mut v =>
+                                v.row("rn", ui.Box { w: .Hug, align: .Center, gap: 8.0 }) { mut v =>
+                                    v.text("name", r.name, v.style(ui.Style { color: .Some(p.fg), font: ui.Font.sized(15.5 * m.font_scale, 1u8) }))
+                                    let tag_st = v.style(ui.Style {
+                                        bg: .Some(p.bg), radius: 6.0,
+                                        pad: ui.Insets.xy(6.0, 1.5), color: .Some(p.muted), font: ui.Font.sized(10.5 * m.font_scale, 4u8),
+                                    })
+                                    v.text("src", r.source, tag_st)
+                                }
+                                if r.desc.len > 0u64 {
+                                    v.text("desc", r.desc, v.style(ui.Style { color: .Some(p.muted), font: ui.Font.sized(sz_small, 0u8) }))
+                                }
+                                let m_st = v.style(ui.Style { color: .Some(p.subtle), font: ui.Font.sized(11.0 * m.font_scale, 0u8) })
+                                v.row("rmeta", ui.Box { w: .Hug, align: .Center, gap: 5.0 }) { mut v =>
+                                    v.text("rrepo", r.repo, m_st)
+                                    if r.stars.len > 0u64 {
+                                        v.text("rdot", "·", m_st)
+                                        if r.source != "fd" { draw_icon_tex(mut v, "ic_st", 12.0, m.icons.star_subtle) }
+                                        v.text("rstars", r.stars, m_st)
+                                    }
+                                }
+                            }
+                            draw_icon_tex(mut v, "rch", 18.0, m.icons.chevron_subtle)
+                        }
+                        if i + 1u64 < m.core.search_results.len() {
+                            draw_inset_hairline(mut v, p, "rhl", 16.0)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+priv fn draw_edit_screen(m: AppModel, mut v: ui.View<Msg>) {
+    let p = palette_of(m.dark)
+    let sz_body = 14.5 * m.font_scale
+    let sz_small = 12.5 * m.font_scale
+    let lbl_st = v.style(ui.Style { color: .Some(p.muted), font: ui.Font.sized(sz_small, 0u8) })
+    let sec_st = v.style(ui.Style { color: .Some(p.muted), font: ui.Font.sized(11.5 * m.font_scale, 2u8) })
+    let title_txt = if m.core.form_name.len > 0u64 { m.core.form_name } else { "configure app" }
+    let card_st = v.style(ui.Style { bg: .Some(p.surface), radius: 20.0, pad: ui.Insets.all(16.0) })
+
+    draw_sub_topbar(mut v, m, title_txt, .Back) { mut v =>
+        v.row("er", ui.Box { w: .Hug, align: .Center, gap: 8.0 }) { mut v =>
+            if m.core.preview_url.len > 0u64 && m.core.editing_index is .None {
+                draw_pill_btn(mut v, p, "save", "save", false, false, sz_small, .SaveApp)
+                draw_pill_btn(mut v, p, "inst", "install", true, false, sz_small, .SaveAndInstall)
+            } else {
+                draw_pill_btn(mut v, p, "save", "save", true, false, sz_small, .SaveApp)
+            }
+        }
+    }
+
+    v.scroll("form", ui.Box { w: .Fill, h: .Fill, gap: 14.0, pad: ui.Insets { left: 16.0, top: 4.0, right: 16.0, bottom: 24.0, specified: true } }) { mut v =>
+        if m.core.editing_index is .None {
+            v.col("mbox", ui.Box { w: .Fill, gap: 6.0, style: card_st }) { mut v =>
+                let dot_col = if m.core.preview_busy { p.warn } else if m.core.preview_apk.len > 0u64 { p.ok } else if m.core.preview_error.len > 0u64 { p.err } else { p.subtle }
+                v.row("mh", ui.Box { w: .Fill, align: .Center }) { mut v =>
+                    v.row("mhl", ui.Box { w: .Hug, align: .Center, gap: 6.0 }) { mut v =>
+                        v.rect("mdot", ui.Box { w: .Fixed(6.0), h: .Fixed(6.0), style: v.style(ui.Style { bg: .Some(dot_col), radius: 3.0 }) })
+                        let mt = if m.core.preview_busy { "resolving releases..." } else if m.core.preview_apk.len > 0u64 { "smart match (arm64-v8a)" } else { "release preview" }
+                        v.text("ml", mt, lbl_st)
+                    }
+                    draw_spacer(mut v, "mh_sp")
+                    if m.core.preview_tag.len > 0u64 { v.text("mtag", m.core.preview_tag, lbl_st) }
+                }
+                let file_txt = if m.core.preview_apk.len > 0u64 { m.core.preview_apk } else if m.core.preview_error.len > 0u64 { m.core.preview_error } else { "checking..." }
+                v.text("mf", file_txt, v.style(ui.Style { color: .Some(p.fg), font: ui.Font.sized(13.0 * m.font_scale, 4u8) }))
+            }
+        }
+
+        v.col("c_main", ui.Box { w: .Fill, gap: 14.0, style: card_st }) { mut v =>
+            let repo_lbl = if m.core.form_repo.starts_with("fdroid:") { "package" } else { "repository" }
+            v.col("g_repo", ui.Box { w: .Fill, gap: 6.0 }) { mut v =>
+                v.text("l_repo", repo_lbl, lbl_st)
+                v.field("repo", "github:owner/repo", m.core.form_repo, field_spec_for(mut v, p, sz_body, m.core.form_repo.len == 0u64, m.focused_id == id_repo()), { move s => Msg.SetRepo(move s) })
+            }
+            v.col("g_name", ui.Box { w: .Fill, gap: 6.0 }) { mut v =>
+                v.text("l_name", "name", lbl_st)
+                v.field("name", "auto from repo", m.core.form_name, field_spec_for(mut v, p, sz_body, m.core.form_name.len == 0u64, m.focused_id == id_name()), { move s => Msg.SetName(move s) })
+            }
+        }
+
+        v.col("c_flt", ui.Box { w: .Fill, gap: 14.0, style: card_st }) { mut v =>
+            v.text("sec_flt", "FILTERS", sec_st)
+            v.col("g_flt", ui.Box { w: .Fill, gap: 6.0 }) { mut v =>
+                v.text("l_filter", "apk pattern", lbl_st)
+                v.field("filter", ".*arm64.*", m.core.form_filter, field_spec_for(mut v, p, sz_body, m.core.form_filter.len == 0u64, m.focused_id == id_filter()), { move s => Msg.SetFilter(move s) })
+            }
+            v.col("g_tflt", ui.Box { w: .Fill, gap: 6.0 }) { mut v =>
+                v.text("l_tfilter", "release title", lbl_st)
+                v.field("title_filter", "Release.*", m.core.form_title_filter, field_spec_for(mut v, p, sz_body, m.core.form_title_filter.len == 0u64, m.focused_id == id_title_filter()), { move s => Msg.SetTitleFilter(move s) })
+            }
+            v.row("pre_row", ui.Box { w: .Fill, align: .Center }) { mut v =>
+                v.text("l_pre", "pre-releases", lbl_st)
+                draw_spacer(mut v, "pre_sp")
+                draw_switch(mut v, p, "pre_btn", m.core.form_prerelease, .TogglePrerelease)
+            }
+        }
+
+        if m.core.editing_index is .Some(_) {
+            draw_full_btn(mut v, p, "del", "remove app", false, true, sz_small, .DeleteApp)
+        }
+    }
+}
+
+priv fn draw_settings_screen(m: AppModel, mut v: ui.View<Msg>) {
+    let p = palette_of(m.dark)
+    let sz_body = 15.0 * m.font_scale
+    let sz_btn = 14.0 * m.font_scale
+    let sz_small = 12.5 * m.font_scale
+    let lbl_st = v.style(ui.Style { color: .Some(p.muted), font: ui.Font.sized(sz_small, 0u8) })
+    let link_st = v.style(ui.Style { color: .Some(p.fg), font: ui.Font.sized(sz_small, 1u8) })
+    let hint_st = v.style(ui.Style { color: .Some(p.subtle), font: ui.Font.sized(11.5 * m.font_scale, 0u8) })
+    let sec_st = v.style(ui.Style { color: .Some(p.muted), font: ui.Font.sized(11.5 * m.font_scale, 2u8) })
+    let fg_st = v.style(ui.Style { color: .Some(p.fg), font: ui.Font.sized(15.5 * m.font_scale, 1u8) })
+    let mono_st = v.style(ui.Style { color: .Some(p.muted), font: ui.Font.sized(12.5 * m.font_scale, 4u8) })
+    let card_st = v.style(ui.Style { bg: .Some(p.surface), radius: 20.0, pad: ui.Insets.all(16.0) })
+
+    draw_sub_topbar(mut v, m, "settings", .SaveSettings) { mut _v => }
+
+    v.scroll("settings", ui.Box { w: .Fill, h: .Fill, gap: 14.0, pad: ui.Insets { left: 16.0, top: 4.0, right: 16.0, bottom: 24.0, specified: true } }) { mut v =>
+        v.col("c_bk", ui.Box { w: .Fill, gap: 12.0, style: card_st }) { mut v =>
+            v.text("sec_bk", "PACK BACKUP", sec_st)
+            v.row("bk_row", ui.Box { w: .Fill, gap: 10.0 }) { mut v =>
+                draw_full_btn(mut v, p, "export", "export json", false, false, sz_btn, .ExportPack)
+                draw_full_btn(mut v, p, "import", "import json", false, false, sz_btn, .ImportPack)
+            }
+        }
+
+        v.col("c_gist", ui.Box { w: .Fill, gap: 14.0, style: card_st }) { mut v =>
+            v.text("sec_gist", "GITHUB GIST SYNC", sec_st)
+            v.col("g_tok", ui.Box { w: .Fill, gap: 6.0 }) { mut v =>
+                v.row("tok_hdr", ui.Box { w: .Fill, align: .Center }) { mut v =>
+                    v.text("l_tok", "token", lbl_st)
+                    draw_spacer(mut v, "tok_sp")
+                    if m.core.sync.gist_token.len == 0u64 {
+                        let tl_st = v.style(ui.Style { pressed_bg: .Some(p.fg.with_alpha(0.10)), radius: 8.0, pad: ui.Insets.xy(6.0, 3.0) })
+                    v.row("tok_link", ui.Box { w: .Hug, align: .Center, gap: 3.0, style: tl_st }) { mut v =>
+                            v.on_click(.OpenTokenHelp)
+                            v.text("tl_t", "get token", link_st)
+                            draw_icon_tex(mut v, "tl_ic", 13.0, m.icons.arrow_up_right_muted)
+                        }
+                    }
+                }
+                let tok_disp = if m.core.sync.gist_token.len > 0u64 { "••••••••••••••••" } else { "" }
+                v.field("token", "github_pat_...", tok_disp, field_spec_for(mut v, p, sz_body, m.core.sync.gist_token.len == 0u64, m.focused_id == id_token()), { move s => Msg.SetToken(move s) })
+                if m.core.sync.gist_token.len == 0u64 {
+                    v.text("tok_hint", "fine-grained · account permissions: gists (read & write)", hint_st)
+                }
+            }
+            v.col("g_id", ui.Box { w: .Fill, gap: 6.0 }) { mut v =>
+                v.text("l_gid", "gist id", lbl_st)
+                v.field("gist_id", "auto on first sync", m.core.sync.gist_id, field_spec_for(mut v, p, sz_body, m.core.sync.gist_id.len == 0u64, m.focused_id == id_gist_id()), { move s => Msg.SetGistId(move s) })
+            }
+            draw_full_btn(mut v, p, "sync_now", "sync now", true, false, sz_btn, .SyncGist)
+            if m.core.gist_status.len > 0u64 { v.text("gist_st", m.core.gist_status, lbl_st) }
+        }
+
+        v.col("c_upd", ui.Box { w: .Fill, gap: 14.0, style: card_st }) { mut v =>
+            v.text("sec_upd", "UPDATES", sec_st)
+            v.row("bg_row", ui.Box { w: .Fill, align: .Center }) { mut v =>
+                v.col("bg_l", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
+                    v.text("l_bg", "auto-update", fg_st)
+                    v.text("l_bgd", "silent background checks, no notifications", lbl_st)
+                }
+                let h = m.core.sync.auto_update_hours
+                draw_pill_btn(mut v, p, "bg_btn", if h == 0u64 { "off" } else { "every ${h}h" }, false, false, sz_btn, .CycleInterval)
+            }
+            draw_hairline(mut v, p, "upd_hl")
+            v.row("abi_row", ui.Box { w: .Fill, align: .Center }) { mut v =>
+                v.text("l_abi", "device abi", fg_st)
+                draw_spacer(mut v, "abi_sp")
+                let abi_first = if m.core.device.abis.len() > 0u64 { m.core.device.abis[0u64] } else { "arm64-v8a" }
+                v.text("v_abi", abi_first, mono_st)
+            }
+        }
+    }
+}
+
+pub fn draw_app(m: AppModel, mut v: ui.View<Msg>) {
+    let p = palette_of(m.dark)
+    let sub_tv = m.tv_mode && !(m.core.screen is .Apps)
+    let root_st = v.style(ui.Style {
+        bg: .Some(p.bg),
+        pad: ui.Insets {
+            left: if sub_tv { 58.0 } else { m.edges.left },
+            top: if sub_tv { 28.0 } else { m.edges.top },
+            right: if sub_tv { 58.0 } else { m.edges.right },
+            bottom: if sub_tv { 28.0 } else { m.edges.bottom },
+            specified: true,
+        },
+    })
+    v.col("root", ui.Box { w: .Fill, h: .Fill, style: root_st }) { mut v =>
+        v.key(.Escape, ui.Mods {}, .Back)
+        match m.core.screen {
+            .Apps => if m.tv_mode { draw_tv_apps_screen(m, mut v) } else { draw_apps_screen(m, mut v) }
+            .AddSearch => draw_add_search_screen(m, mut v)
+            .EditApp => draw_edit_screen(m, mut v)
+            .Settings => draw_settings_screen(m, mut v)
+        }
+    }
+}

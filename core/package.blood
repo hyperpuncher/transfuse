@@ -1,0 +1,8 @@
+Package {
+    name: "transfuse_core"
+    version: "0.1.0"
+    src: "src"
+    deps: [
+        Dep { name: "regex", source: .Blood }
+    ]
+}

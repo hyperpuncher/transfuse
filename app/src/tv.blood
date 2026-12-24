@@ -1,0 +1,229 @@
+namespace transfuse_app
+
+priv fn draw_tv_btn(mut v: ui.View<Msg>, p: Palette, key: str, label: str, focused: bool, fill: bool, sz: f32, msg: Msg) {
+    let bg = if focused { p.fg } else { p.surface2 }
+    let fg = if focused { p.bg } else { p.fg }
+    let box_st = v.style(ui.Style {
+        bg: .Some(bg),
+        pressed_bg: .Some(p.fg.with_alpha(0.85)),
+        radius: 22.0,
+        pad: ui.Insets.xy(20.0, 0.0),
+    })
+    let lbl_st = v.style(ui.Style { color: .Some(fg), font: ui.Font.sized(sz, 1u8) })
+    let bw = if fill { ui.Sizing.Fill } else { ui.Sizing.Hug }
+    v.row(key, ui.Box { w: bw, h: .Fixed(42.0), align: .Center, justify: .Center, style: box_st }) { mut v =>
+        v.on_click(msg.clone())
+        v.text("lbl", label, lbl_st)
+    }
+}
+
+priv fn draw_tv_kv(mut v: ui.View<Msg>, p: Palette, key: str, k: str, val: str, sz: f32) {
+    v.row(key, ui.Box { w: .Fill, align: .Center, pad: ui.Insets.xy(0.0, 6.0) }) { mut v =>
+        v.text("k", k, v.style(ui.Style { color: .Some(p.subtle), font: ui.Font.sized(sz, 0u8) }))
+        draw_spacer(mut v, "sp")
+        v.text("v", val, v.style(ui.Style { color: .Some(p.fg), font: ui.Font.sized(sz, 4u8) }))
+    }
+}
+
+pub fn draw_tv_apps_screen(m: AppModel, mut v: ui.View<Msg>) {
+    let p = palette_of(true)
+    let sz_body = 15.0 * m.font_scale
+    let sz_small = 13.0 * m.font_scale
+    let sz_tag = 10.5 * m.font_scale
+    let order = m.core.sorted_app_indices()
+    let total = order.len()
+    let updates = 0u64
+    for rt in m.core.runtime {
+        if (rt.status is .UpdateReady) && rt.installed_version.len > 0u64 { updates += 1u64 }
+    }
+    let upd_word = if updates == 1u64 { "update" } else { "updates" }
+
+    // Official Android TV overscan margins: 58dp horizontal, 28dp vertical
+    v.col("tv_safe", ui.Box { w: .Fill, h: .Fill, gap: 20.0, pad: ui.Insets.xy(58.0, 28.0) }) { mut v =>
+        v.row("tv_hdr", ui.Box { w: .Fill, align: .Center }) { mut v =>
+            if updates > 0u64 {
+                v.text("tv_m", "${updates} ${upd_word}", v.style(ui.Style { color: .Some(p.muted), font: ui.Font.sized(15.0 * m.font_scale, 1u8) }))
+            }
+            draw_spacer(mut v, "tv_sp")
+            v.row("tv_acts", ui.Box { w: .Hug, align: .Center, gap: 10.0 }) { mut v =>
+                draw_tv_btn(mut v, p, "tv_chk", "check all", m.tv_zone == 0u64 && m.tv_top_btn == 0u64, false, sz_small, .TvCheckAll)
+                draw_tv_btn(mut v, p, "tv_cfg", "settings", m.tv_zone == 0u64 && m.tv_top_btn == 1u64, false, sz_small, .OpenSettings)
+                draw_tv_btn(mut v, p, "tv_add", "+ add", m.tv_zone == 0u64 && m.tv_top_btn == 2u64, false, sz_small, .OpenAddSearch)
+            }
+        }
+
+        if total == 0u64 {
+            v.col("tv_empty", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, gap: 12.0 }) { mut v =>
+                v.text("tv_et", "no apps tracked yet", v.style(ui.Style { color: .Some(p.fg), font: ui.Font.sized(20.0 * m.font_scale, 2u8) }))
+                v.text("tv_ed", "add an app or sync your gist in settings", v.style(ui.Style { color: .Some(p.muted), font: ui.Font.sized(14.0 * m.font_scale, 0u8) }))
+            }
+            return
+        }
+
+        let sel_pos = if m.tv_row < total { m.tv_row } else { total - 1u64 }
+        let sel_idx = order[sel_pos]
+
+        v.row("tv_body", ui.Box { w: .Fill, h: .Fill, gap: 28.0 }) { mut v =>
+            // Left pane: flat borderless Android TV list; focused item uses high-contrast inverted pill
+            v.scroll("tv_list", ui.Box { w: .Fill, h: .Fill, gap: 4.0 }) { mut v =>
+                for pos in 0u64..total {
+                    let i = order[pos]
+                    let app = m.core.pack.apps[i]
+                    let rt = if i < m.core.runtime.len() { m.core.runtime[i].clone() } else { transfuse_core.AppRuntime {} }
+                    let focused = m.tv_zone == 1u64 && pos == sel_pos
+                    let active = pos == sel_pos
+                    let row_st = if focused {
+                        v.style(ui.Style { bg: .Some(p.fg), radius: 14.0, pad: ui.Insets.xy(16.0, 0.0) })
+                    } else if active {
+                        v.style(ui.Style { bg: .Some(p.surface2), radius: 14.0, pad: ui.Insets.xy(16.0, 0.0) })
+                    } else {
+                        v.style(ui.Style { radius: 14.0, pad: ui.Insets.xy(16.0, 0.0) })
+                    }
+                    let title_col = if focused { p.bg } else { p.fg }
+                    let sub_col = if focused { ui.Color.from_rgb(0x404040u32, 1.0) } else { p.muted }
+                    let tag_border = if focused { ui.Color.from_rgb(0xCCCCCCu32, 1.0) } else { p.border }
+
+                    v.row("tvr_${i}", ui.Box { w: .Fill, h: .Fixed(68.0), align: .Center, gap: 14.0, style: row_st }) { mut v =>
+                        v.on_click(.TvFocusRow(pos))
+                        draw_app_icon(mut v, m, i, 40.0, 36.0)
+                        v.col("meta", ui.Box { w: .Fill, gap: 3.0 }) { mut v =>
+                            v.row("nline", ui.Box { w: .Hug, align: .Center, gap: 8.0 }) { mut v =>
+                                v.text("name", transfuse_core.display_name(app), v.style(ui.Style { color: .Some(title_col), font: ui.Font.sized(16.0 * m.font_scale, 1u8) }))
+                                let tag_st = v.style(ui.Style {
+                                    border: .Some(tag_border), border_w: 1.0, radius: 5.0,
+                                    pad: ui.Insets.xy(5.0, 1.0), color: .Some(sub_col), font: ui.Font.sized(sz_tag, 4u8),
+                                })
+                                v.text("src", source_badge_for(app.repo), tag_st)
+                            }
+                            v.text("sub", status_subtitle(rt), v.style(ui.Style { color: .Some(sub_col), font: ui.Font.sized(sz_small, 0u8) }))
+                        }
+                        if needs_install(rt) {
+                            let pill_lbl = if rt.installed_version.len == 0u64 { "install" } else { "update" }
+                            v.text("rp", pill_lbl, v.style(ui.Style { color: .Some(title_col), font: ui.Font.sized(sz_small, 1u8) }))
+                        }
+                    }
+                }
+            }
+
+            // Right pane: calm tonal surface card (no outer border), actions anchored at bottom
+            let app = m.core.pack.apps[sel_idx]
+            let rt = if sel_idx < m.core.runtime.len() { m.core.runtime[sel_idx].clone() } else { transfuse_core.AppRuntime {} }
+            let det_st = v.style(ui.Style {
+                bg: .Some(p.surface),
+                radius: 18.0,
+                pad: ui.Insets.all(24.0),
+            })
+            v.col("tv_det", ui.Box { w: .Fixed(340.0), h: .Fill, gap: 10.0, style: det_st }) { mut v =>
+                v.row("det_hdr", ui.Box { w: .Fill, align: .Center, gap: 14.0 }) { mut v =>
+                    draw_app_icon(mut v, m, sel_idx, 48.0, 40.0)
+                    v.col("dh_t", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
+                        v.text("dt", transfuse_core.display_name(app), v.style(ui.Style { color: .Some(p.fg), font: ui.Font.sized(19.0 * m.font_scale, 2u8) }))
+                        v.text("dr", app.repo, v.style(ui.Style { color: .Some(p.muted), font: ui.Font.sized(11.5 * m.font_scale, 4u8) }))
+                    }
+                }
+
+                draw_hairline(mut v, p, "det_hl")
+                draw_tv_kv(mut v, p, "dk_inst", "installed", if rt.installed_version.len > 0u64 { rt.installed_version.clone() } else { "none" }, sz_small)
+                if rt.latest_version.len > 0u64 {
+                    draw_tv_kv(mut v, p, "dk_lat", "latest", rt.latest_version.clone(), sz_small)
+                }
+                if app.package_id.len > 0u64 {
+                    draw_tv_kv(mut v, p, "dk_pkg", "package", app.package_id.clone(), sz_small)
+                }
+                if rt.latest_asset_name.len > 0u64 {
+                    draw_tv_kv(mut v, p, "dk_apk", "apk", rt.latest_asset_name.clone(), sz_small)
+                }
+
+                // Vertical flex spacer so actions sit cleanly at the bottom
+                v.rect("det_vsp", ui.Box { w: .Fixed(1.0), h: .Fill })
+
+                v.row("det_acts", ui.Box { w: .Fill, gap: 10.0 }) { mut v =>
+                    if needs_install(rt) {
+                        let lbl = if rt.installed_version.len == 0u64 { "install" } else { "update" }
+                        draw_tv_btn(mut v, p, "da_prim", lbl, m.tv_zone == 2u64 && m.tv_det_btn == 0u64, true, sz_body, .InstallOne(sel_idx))
+                    } else if app.package_id.len > 0u64 {
+                        draw_tv_btn(mut v, p, "da_prim", "open app", m.tv_zone == 2u64 && m.tv_det_btn == 0u64, true, sz_body, .LaunchApp(sel_idx))
+                    } else {
+                        draw_tv_btn(mut v, p, "da_prim", "install", m.tv_zone == 2u64 && m.tv_det_btn == 0u64, true, sz_body, .InstallOne(sel_idx))
+                    }
+                    draw_tv_btn(mut v, p, "da_edit", "edit", m.tv_zone == 2u64 && m.tv_det_btn == 1u64, true, sz_body, .EditApp(sel_idx))
+                }
+            }
+        }
+    }
+}
+
+pub fn handle_tv_dpad(mut m: AppModel, dir: str) -> bool {
+    if !(m.core.screen is .Apps) { return false }
+    let order = m.core.sorted_app_indices()
+    let total = order.len()
+    if m.tv_row >= total && total > 0u64 { m.tv_row = total - 1u64 }
+
+    if dir == "up" {
+        if m.tv_zone == 1u64 {
+            if m.tv_row > 0u64 { m.tv_row -= 1u64 } else { m.tv_zone = 0u64 }
+        } else if m.tv_zone == 2u64 {
+            m.tv_zone = 0u64
+        }
+        return true
+    }
+    if dir == "down" {
+        if m.tv_zone == 0u64 && total > 0u64 {
+            m.tv_zone = 1u64
+        } else if m.tv_zone == 1u64 && m.tv_row + 1u64 < total {
+            m.tv_row += 1u64
+        }
+        return true
+    }
+    if dir == "left" {
+        if m.tv_zone == 0u64 && m.tv_top_btn > 0u64 {
+            m.tv_top_btn -= 1u64
+        } else if m.tv_zone == 2u64 {
+            if m.tv_det_btn > 0u64 { m.tv_det_btn -= 1u64 } else { m.tv_zone = 1u64 }
+        }
+        return true
+    }
+    if dir == "right" {
+        if m.tv_zone == 0u64 && m.tv_top_btn < 2u64 {
+            m.tv_top_btn += 1u64
+        } else if m.tv_zone == 1u64 && total > 0u64 {
+            m.tv_zone = 2u64
+            m.tv_det_btn = 0u64
+        } else if m.tv_zone == 2u64 && m.tv_det_btn < 1u64 {
+            m.tv_det_btn += 1u64
+        }
+        return true
+    }
+    if dir == "menu" && total > 0u64 {
+        m.core.open_edit(order[m.tv_row])
+        return true
+    }
+    if dir == "ok" {
+        if m.tv_zone == 0u64 {
+            if m.tv_top_btn == 0u64 {
+                m.core.auto_sync_gist()
+                m.core.check_all()
+            } else if m.tv_top_btn == 1u64 {
+                m.core.screen = .Settings
+            } else {
+                m.core.open_add_search()
+                m.pending_focus_search = true
+            }
+            return true
+        }
+        if total == 0u64 { return true }
+        let idx = order[m.tv_row]
+        if m.tv_zone == 2u64 && m.tv_det_btn == 1u64 {
+            m.core.open_edit(idx)
+            return true
+        }
+        let rt = if idx < m.core.runtime.len() { m.core.runtime[idx].clone() } else { transfuse_core.AppRuntime {} }
+        if needs_install(rt) || m.core.pack.apps[idx].package_id.len == 0u64 {
+            m.core.install_app(idx)
+        } else {
+            m.core.emit(transfuse_core.ACT_LAUNCH_APP, m.core.pack.apps[idx].package_id)
+        }
+        return true
+    }
+    false
+}

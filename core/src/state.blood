@@ -1,0 +1,664 @@
+namespace transfuse_core
+
+pub const ACT_INIT: i32 = 1i32
+pub const ACT_SAVE_PACK: i32 = 2i32
+pub const ACT_SAVE_SYNC: i32 = 3i32
+pub const ACT_FETCH_RELEASE: i32 = 4i32
+pub const ACT_INSTALL_APK: i32 = 5i32
+pub const ACT_EXPORT_PACK: i32 = 6i32
+pub const ACT_IMPORT_PACK: i32 = 7i32
+pub const ACT_GIST_SYNC: i32 = 8i32
+pub const ACT_SCHEDULE_BG: i32 = 9i32
+pub const ACT_SEARCH_APPS: i32 = 10i32
+pub const ACT_PREVIEW_RELEASE: i32 = 11i32
+pub const ACT_OPEN_URL: i32 = 12i32
+pub const ACT_HAPTIC: i32 = 13i32
+pub const ACT_REFRESH_INSTALLED: i32 = 14i32
+pub const ACT_LAUNCH_APP: i32 = 15i32
+
+pub const EV_INIT_DATA: i32 = 100i32
+pub const EV_INSTALLED_VERSIONS: i32 = 101i32
+pub const EV_RELEASE_RESULT: i32 = 102i32
+pub const EV_INSTALL_STATUS: i32 = 103i32
+pub const EV_IMPORT_RESULT: i32 = 104i32
+pub const EV_GIST_RESULT: i32 = 105i32
+pub const EV_SEARCH_RESULTS: i32 = 107i32
+pub const EV_PREVIEW_RESULT: i32 = 108i32
+
+@derive(Copy, Eq, Show)
+pub enum Screen {
+    Apps
+    AddSearch
+    EditApp
+    Settings
+}
+
+@derive(Copy, Eq, Show)
+pub enum AppStatus {
+    Idle
+    Checking
+    UpToDate
+    UpdateReady
+    Downloading
+    Installing
+    Error
+}
+
+@derive(Eq, Show)
+pub struct AppRuntime {
+    pub installed_version: str = ""
+    pub latest_version: str = ""
+    pub latest_asset_name: str = ""
+    pub latest_download_url: str = ""
+    pub status: AppStatus = .Idle
+    pub progress: u64 = 0u64
+    pub error: str = ""
+}
+
+@derive(Eq, Show)
+pub struct SearchResult {
+    pub name: str = ""
+    pub repo: str = ""
+    pub source: str = "gh"
+    pub desc: str = ""
+    pub stars: str = ""
+}
+
+@derive(Eq, Show)
+pub struct HostAction {
+    pub code: i32
+    pub payload: str
+}
+
+pub struct AppCore {
+    pub screen: Screen = .Apps
+    pub device: DeviceProfile = DeviceProfile.arm64_default()
+    pub pack: PackConfig = PackConfig {}
+    pub runtime: Vec<AppRuntime> = Vec.new()
+    pub sync: SyncSettings = SyncSettings {}
+    pub gist_status: str = ""
+    pub now_sec: u64 = 0u64
+    pub search_query: str = ""
+    pub search_source: str = "all"
+    pub search_busy: bool = false
+    pub search_results: Vec<SearchResult> = Vec.new()
+    pub editing_index: Option<u64> = .None
+    pub form_repo: str = ""
+    pub form_name: str = ""
+    pub form_filter: str = ""
+    pub form_title_filter: str = ""
+    pub form_prerelease: bool = false
+    pub preview_busy: bool = false
+    pub preview_tag: str = ""
+    pub preview_apk: str = ""
+    pub preview_url: str = ""
+    pub preview_error: str = ""
+    pub install_queue: Vec<u64> = Vec.new()
+    pub installing_now: bool = false
+    pub pending_install_idx: Option<u64> = .None
+    pub pending_actions: Vec<HostAction> = Vec.new()
+}
+
+priv fn j_str(c: std.json.Cursor, key: str, def: str) -> str {
+    try { c.str_or(key, def)? } catch { std.json.Bad => def.clone() }
+}
+
+priv fn j_u64(c: std.json.Cursor, key: str, def: u64) -> u64 {
+    try { c.u64_or(key, def)? } catch { std.json.Bad => def }
+}
+
+priv fn j_bool(c: std.json.Cursor, key: str, def: bool) -> bool {
+    try { c.bool_or(key, def)? } catch { std.json.Bad => def }
+}
+
+priv fn try_decode_pack(text: str) -> Option<PackConfig> {
+    if text.len == 0u64 { return .None }
+    try { .Some(decode_pack(text)?) } catch { std.json.Bad => .None }
+}
+
+priv fn str_lt(a: str, b: str) -> bool {
+    let ab = std.bytes.of_str(a)
+    let bb = std.bytes.of_str(b)
+    let n = if ab.len() < bb.len() { ab.len() } else { bb.len() }
+    for i in 0u64..n {
+        if ab[i] != bb[i] { return ab[i] < bb[i] }
+    }
+    ab.len() < bb.len()
+}
+
+priv fn app_sort_rank(s: AppCore, idx: u64) -> u64 {
+    if idx >= s.runtime.len() { return 2u64 }
+    let rt = s.runtime[idx]
+    if rt.installed_version.len == 0u64 { return 2u64 }
+    if rt.status is .UpdateReady { return 0u64 }
+    1u64
+}
+
+pub fn AppCore.sorted_app_indices(s: AppCore) -> Vec<u64> {
+    let n = s.pack.apps.len()
+    let order = Vec<u64>.with_capacity(n)
+    for i in 0u64..n { order.push(i) }
+    for i in 1u64..n {
+        let cur = order[i]
+        let cur_rank = app_sort_rank(s, cur)
+        let cur_name = ascii_lower(display_name(s.pack.apps[cur]))
+        let j = i
+        while j > 0u64 {
+            let prev = order[j - 1u64]
+            let prev_rank = app_sort_rank(s, prev)
+            let prev_name = ascii_lower(display_name(s.pack.apps[prev]))
+            let before = if cur_rank != prev_rank { cur_rank < prev_rank } else { str_lt(cur_name, prev_name) }
+            if !before { break }
+            order[j] = prev
+            j -= 1u64
+        }
+        order[j] = cur
+    }
+    order
+}
+
+pub fn AppCore.new() -> AppCore { AppCore {} }
+
+pub fn AppCore.sync_runtime_len(mut s: AppCore) {
+    while s.runtime.len() < s.pack.apps.len() { s.runtime.push(AppRuntime {}) }
+    while s.runtime.len() > s.pack.apps.len() {
+        let _ = try { s.runtime.pop()? } catch { std.NotFound => break }
+    }
+}
+
+pub fn AppCore.emit(mut s: AppCore, code: i32, payload: str) {
+    s.pending_actions.push(HostAction { code, payload: payload.clone() })
+}
+
+pub fn AppCore.drain_actions(mut s: AppCore) -> Vec<HostAction> {
+    let out = move s.pending_actions
+    s.pending_actions = Vec.new()
+    out
+}
+
+priv fn AppCore.bump_and_save_pack(mut s: AppCore) {
+    if s.now_sec <= s.pack.updated_at { s.now_sec = s.pack.updated_at + 1u64 }
+    s.pack.updated_at = s.now_sec
+    s.emit(ACT_SAVE_PACK, encode_pack(s.pack))
+    s.auto_sync_gist()
+}
+
+priv fn AppCore.replace_pack(mut s: AppCore, move p: PackConfig) {
+    s.pack = move p
+    s.runtime.clear()
+    s.sync_runtime_len()
+    s.emit(ACT_SAVE_PACK, encode_pack(s.pack))
+    s.emit(ACT_REFRESH_INSTALLED, "")
+    s.check_all()
+}
+
+pub fn AppCore.open_add_search(mut s: AppCore) {
+    s.search_query = ""
+    s.search_source = "all"
+    s.search_busy = false
+    s.search_results.clear()
+    s.screen = .AddSearch
+}
+
+pub fn AppCore.run_search(mut s: AppCore) {
+    let q = std.text.trim(s.search_query)
+    if q.len < 2u64 {
+        s.search_results.clear()
+        s.search_busy = false
+        return
+    }
+    s.search_busy = true
+    let w = std.json.Writer.new()
+    w.begin_object()
+    w.field_str("query", q)
+    w.field_str("source", s.search_source)
+    w.end_object()
+    s.emit(ACT_SEARCH_APPS, w.finish())
+}
+
+pub fn AppCore.request_preview(mut s: AppCore) {
+    let .Some(parsed) = parse_repo(std.text.trim(s.form_repo)) else {
+        s.preview_busy = false
+        s.preview_apk = ""
+        s.preview_url = ""
+        s.preview_tag = ""
+        s.preview_error = "invalid repo"
+        return
+    }
+    s.preview_busy = true
+    s.preview_error = ""
+    let w = std.json.Writer.new()
+    w.begin_object()
+    w.field_str("url", releases_api_url(parsed))
+    w.end_object()
+    s.emit(ACT_PREVIEW_RELEASE, w.finish())
+}
+
+pub fn AppCore.pick_search_result(mut s: AppCore, name: str, repo: str) {
+    s.editing_index = .None
+    s.form_repo = repo.clone()
+    let def_name = default_name_for_repo(repo)
+    s.form_name = if name == def_name { "" } else { name.clone() }
+    s.form_filter = ""
+    s.form_title_filter = ""
+    s.form_prerelease = false
+    s.preview_tag = ""
+    s.preview_apk = ""
+    s.preview_url = ""
+    s.preview_error = ""
+    s.screen = .EditApp
+    s.request_preview()
+}
+
+pub fn AppCore.open_edit(mut s: AppCore, idx: u64) {
+    if idx >= s.pack.apps.len() { return }
+    let a = s.pack.apps[idx]
+    s.editing_index = .Some(idx)
+    s.form_repo = a.repo.clone()
+    s.form_name = a.name.clone()
+    s.form_filter = a.filter.clone()
+    s.form_title_filter = a.title_filter.clone()
+    s.form_prerelease = a.prerelease
+    if idx < s.runtime.len() {
+        s.preview_tag = s.runtime[idx].latest_version.clone()
+        s.preview_apk = s.runtime[idx].latest_asset_name.clone()
+        s.preview_url = s.runtime[idx].latest_download_url.clone()
+        s.preview_error = s.runtime[idx].error.clone()
+    }
+    s.preview_busy = false
+    s.screen = .EditApp
+}
+
+pub fn AppCore.save_form(mut s: AppCore) -> bool {
+    let raw = std.text.trim(s.form_repo)
+    let .Some(parsed) = parse_repo(raw) else { return false }
+    let name = std.text.trim(s.form_name)
+    let final_name = if name.len > 0u64 && name != default_name(parsed) { name } else { "" }
+    let pkg_id = match parsed.kind {
+        .FDroid => parsed.package_id.clone()
+        _ => match s.editing_index {
+            .Some(idx) => if idx < s.pack.apps.len() { s.pack.apps[idx].package_id.clone() } else { "" }
+            .None => ""
+        }
+    }
+    let entry = AppEntry {
+        repo: raw,
+        name: final_name,
+        package_id: pkg_id,
+        filter: std.text.trim(s.form_filter),
+        title_filter: std.text.trim(s.form_title_filter),
+        prerelease: s.form_prerelease,
+    }
+    let check_idx = match s.editing_index {
+        .Some(idx) => if idx < s.pack.apps.len() {
+            s.pack.apps[idx] = entry
+            idx
+        } else {
+            s.pack.apps.push(entry)
+            s.pack.apps.len() - 1u64
+        }
+        .None => {
+            s.pack.apps.push(entry)
+            s.pack.apps.len() - 1u64
+        }
+    }
+    s.sync_runtime_len()
+    if s.preview_url.len > 0u64 {
+        s.runtime[check_idx].latest_version = s.preview_tag.clone()
+        s.runtime[check_idx].latest_asset_name = s.preview_apk.clone()
+        s.runtime[check_idx].latest_download_url = s.preview_url.clone()
+        s.runtime[check_idx].status = .UpdateReady
+    }
+    s.bump_and_save_pack()
+    if s.preview_url.len == 0u64 { s.check_app(check_idx) }
+    s.screen = .Apps
+    true
+}
+
+pub fn AppCore.save_and_install(mut s: AppCore) {
+    if !s.save_form() { return }
+    let idx = match s.editing_index {
+        .Some(i) => i
+        .None => if s.pack.apps.len() > 0u64 { s.pack.apps.len() - 1u64 } else { return }
+    }
+    if idx < s.runtime.len() && s.runtime[idx].latest_download_url.len > 0u64 {
+        s.install_app(idx)
+    }
+}
+
+pub fn AppCore.delete_editing(mut s: AppCore) {
+    let .Some(idx) = s.editing_index else { return }
+    if idx >= s.pack.apps.len() { return }
+    s.pack.apps = [s.pack.apps[i].clone() for i in 0u64..s.pack.apps.len() if i != idx]
+    s.runtime = [s.runtime[i].clone() for i in 0u64..s.runtime.len() if i != idx]
+    s.sync_runtime_len()
+    s.bump_and_save_pack()
+    s.editing_index = .None
+    s.screen = .Apps
+}
+
+pub fn AppCore.check_app(mut s: AppCore, idx: u64) {
+    s.sync_runtime_len()
+    if idx >= s.pack.apps.len() { return }
+    let .Some(parsed) = parse_repo(s.pack.apps[idx].repo) else {
+        s.runtime[idx].status = .Error
+        s.runtime[idx].error = "invalid repo"
+        return
+    }
+    s.runtime[idx].status = .Checking
+    s.runtime[idx].error = ""
+    let w = std.json.Writer.new()
+    w.begin_object()
+    w.field_u64("index", idx)
+    w.field_str("url", releases_api_url(parsed))
+    w.end_object()
+    s.emit(ACT_FETCH_RELEASE, w.finish())
+}
+
+pub fn AppCore.check_all(mut s: AppCore) {
+    s.sync_runtime_len()
+    for i in 0u64..s.pack.apps.len() { s.check_app(i) }
+}
+
+pub fn AppCore.enqueue_install(mut s: AppCore, idx: u64) {
+    s.sync_runtime_len()
+    if idx >= s.pack.apps.len() { return }
+    for q in s.install_queue {
+        if q == idx { return }
+    }
+    s.install_queue.push(idx)
+    s.pump_install_queue()
+}
+
+pub fn AppCore.pump_install_queue(mut s: AppCore) {
+    if s.installing_now { return }
+    while s.install_queue.len() > 0u64 {
+        let idx = s.install_queue[0u64]
+        s.install_queue = [s.install_queue[i] for i in 1u64..s.install_queue.len()]
+        if idx >= s.pack.apps.len() { continue }
+        s.installing_now = true
+        if s.runtime[idx].latest_download_url.len > 0u64 {
+            s.start_install_now(idx)
+        } else {
+            s.pending_install_idx = .Some(idx)
+            s.check_app(idx)
+        }
+        return
+    }
+}
+
+pub fn AppCore.update_all(mut s: AppCore) {
+    s.sync_runtime_len()
+    for i in 0u64..s.pack.apps.len() {
+        if (s.runtime[i].status is .UpdateReady) && s.runtime[i].installed_version.len > 0u64 {
+            s.enqueue_install(i)
+        }
+    }
+}
+
+pub fn AppCore.install_app(mut s: AppCore, idx: u64) { s.enqueue_install(idx) }
+
+priv fn AppCore.start_install_now(mut s: AppCore, idx: u64) {
+    s.sync_runtime_len()
+    if idx >= s.pack.apps.len() || s.runtime[idx].latest_download_url.len == 0u64 {
+        s.installing_now = false
+        s.pump_install_queue()
+        return
+    }
+    s.runtime[idx].status = .Downloading
+    s.runtime[idx].progress = 0u64
+    s.runtime[idx].error = ""
+    let w = std.json.Writer.new()
+    w.begin_object()
+    w.field_u64("index", idx)
+    w.field_str("url", s.runtime[idx].latest_download_url)
+    w.field_str("name", s.runtime[idx].latest_asset_name)
+    w.end_object()
+    s.emit(ACT_INSTALL_APK, w.finish())
+}
+
+pub fn AppCore.trigger_export(mut s: AppCore) { s.emit(ACT_EXPORT_PACK, encode_pack(s.pack)) }
+pub fn AppCore.trigger_import(mut s: AppCore) { s.emit(ACT_IMPORT_PACK, "") }
+
+pub fn AppCore.save_sync_settings(mut s: AppCore) {
+    s.emit(ACT_SAVE_SYNC, encode_sync_settings(s.sync))
+    let h = s.sync.auto_update_hours
+    s.emit(ACT_SCHEDULE_BG, "${h}")
+}
+
+pub fn AppCore.auto_sync_gist(mut s: AppCore) {
+    if s.sync.gist_token.len > 0u64 && s.sync.gist_id.len > 0u64 {
+        s.trigger_gist_sync()
+    }
+}
+
+pub fn AppCore.trigger_gist_sync(mut s: AppCore) {
+    if s.sync.gist_token.len == 0u64 {
+        s.gist_status = "paste a github token first"
+        return
+    }
+    s.gist_status = "syncing..."
+    let w = std.json.Writer.new()
+    w.begin_object()
+    w.field_str("token", s.sync.gist_token)
+    w.field_str("gist_id", s.sync.gist_id)
+    w.field_str("local_json", encode_pack(s.pack))
+    w.field_u64("local_ts", s.pack.updated_at)
+    w.end_object()
+    s.emit(ACT_GIST_SYNC, w.finish())
+}
+
+pub fn AppCore.handle_external(mut s: AppCore, code: i32, payload: str) -> bool {
+    match code {
+        EV_INIT_DATA => s.on_init_data(payload)
+        EV_INSTALLED_VERSIONS => s.on_installed_versions(payload)
+        EV_RELEASE_RESULT => s.on_release_result(payload)
+        EV_PREVIEW_RESULT => s.on_preview_result(payload)
+        EV_SEARCH_RESULTS => s.on_search_results(payload)
+        EV_INSTALL_STATUS => s.on_install_status(payload)
+        EV_IMPORT_RESULT => s.on_import_result(payload)
+        EV_GIST_RESULT => s.on_gist_result(payload)
+        _ => false
+    }
+}
+
+priv fn AppCore.on_init_data(mut s: AppCore, payload: str) -> bool {
+    let raw = std.bytes.of_str(payload)
+    let c = std.json.Cursor.new(raw.view_of())
+    s.device = DeviceProfile.from_csv(j_str(c, "abis", "arm64-v8a"))
+    s.device.is_tv = j_bool(c, "is_tv", false)
+    s.now_sec = j_u64(c, "now_sec", s.now_sec)
+    if try_decode_pack(j_str(c, "pack_json", "")) is .Some(p) {
+        s.pack = p
+        s.sync_runtime_len()
+    }
+    let sync_json = j_str(c, "sync_json", "")
+    if sync_json.len > 0u64 {
+        let decoded = try { Option<SyncSettings>.Some(decode_sync_settings(sync_json)?) } catch { std.json.Bad => .None }
+        if decoded is .Some(cfg) { s.sync = cfg }
+    }
+    s.auto_sync_gist()
+    true
+}
+
+priv fn AppCore.on_installed_versions(mut s: AppCore, payload: str) -> bool {
+    s.sync_runtime_len()
+    let raw = std.bytes.of_str(payload)
+    let c = std.json.Cursor.new(raw.view_of())
+    for i in 0u64..s.pack.apps.len() {
+        let pkg = s.pack.apps[i].package_id
+        if pkg.len > 0u64 {
+            s.runtime[i].installed_version = j_str(c, pkg, "")
+        }
+    }
+    true
+}
+
+priv fn AppCore.on_release_result(mut s: AppCore, payload: str) -> bool {
+    s.sync_runtime_len()
+    let raw = std.bytes.of_str(payload)
+    let c = std.json.Cursor.new(raw.view_of())
+    let idx = j_u64(c, "index", 999999u64)
+    if idx >= s.pack.apps.len() { return false }
+    if !j_bool(c, "ok", false) {
+        s.runtime[idx].status = .Error
+        s.runtime[idx].error = j_str(c, "error", "fetch failed")
+        if s.pending_install_idx is .Some(pidx) && pidx == idx {
+            s.pending_install_idx = .None
+            s.installing_now = false
+            s.pump_install_queue()
+        }
+        return true
+    }
+    let .Some(parsed) = parse_repo(s.pack.apps[idx].repo) else { return true }
+    let rels = parse_releases(parsed, j_str(c, "body", ""))
+    match pick_best_apk(rels, s.device, s.pack.apps[idx]) {
+        .Some(sel) => {
+            s.runtime[idx].latest_version = sel.release_tag
+            s.runtime[idx].latest_asset_name = sel.asset_name
+            s.runtime[idx].latest_download_url = sel.download_url
+            s.runtime[idx].error = ""
+            s.runtime[idx].status = if is_newer_version(s.runtime[idx].latest_version, s.runtime[idx].installed_version) {
+                .UpdateReady
+            } else {
+                .UpToDate
+            }
+        }
+        .None => {
+            s.runtime[idx].status = .Error
+            s.runtime[idx].error = "no matching apk"
+        }
+    }
+    if s.pending_install_idx is .Some(pidx) && pidx == idx {
+        s.pending_install_idx = .None
+        if s.runtime[idx].latest_download_url.len > 0u64 {
+            s.start_install_now(idx)
+        } else {
+            s.installing_now = false
+            s.pump_install_queue()
+        }
+    }
+    true
+}
+
+priv fn AppCore.on_preview_result(mut s: AppCore, payload: str) -> bool {
+    s.preview_busy = false
+    let raw = std.bytes.of_str(payload)
+    let c = std.json.Cursor.new(raw.view_of())
+    if !j_bool(c, "ok", false) {
+        s.preview_error = j_str(c, "error", "fetch failed")
+        return true
+    }
+    let .Some(parsed) = parse_repo(s.form_repo) else { return true }
+    let rels = parse_releases(parsed, j_str(c, "body", ""))
+    let tmp = AppEntry {
+        repo: s.form_repo.clone(),
+        filter: s.form_filter.clone(),
+        title_filter: s.form_title_filter.clone(),
+        prerelease: s.form_prerelease,
+    }
+    match pick_best_apk(rels, s.device, tmp) {
+        .Some(sel) => {
+            s.preview_tag = sel.release_tag
+            s.preview_apk = sel.asset_name
+            s.preview_url = sel.download_url
+            s.preview_error = ""
+        }
+        .None => {
+            s.preview_apk = ""
+            s.preview_url = ""
+            s.preview_error = "no matching apk found"
+        }
+    }
+    true
+}
+
+priv fn AppCore.on_search_results(mut s: AppCore, payload: str) -> bool {
+    s.search_busy = false
+    s.search_results.clear()
+    let raw = std.bytes.of_str(payload)
+    let it = std.json.Cursor.new(raw.view_of())
+    while true {
+        let next = try { it.next_elem()? } catch { std.json.Bad => break }
+        let .Some(el) = next else { break }
+        let repo = j_str(el, "repo", "")
+        if repo.len > 0u64 {
+            s.search_results.push(SearchResult {
+                name: j_str(el, "name", ""),
+                repo,
+                source: j_str(el, "source", "gh"),
+                desc: j_str(el, "desc", ""),
+                stars: j_str(el, "stars", ""),
+            })
+        }
+    }
+    true
+}
+
+priv fn AppCore.on_install_status(mut s: AppCore, payload: str) -> bool {
+    s.sync_runtime_len()
+    let raw = std.bytes.of_str(payload)
+    let c = std.json.Cursor.new(raw.view_of())
+    let idx = j_u64(c, "index", 999999u64)
+    if idx >= s.pack.apps.len() { return false }
+    let st = j_str(c, "status", "")
+    let pkg = j_str(c, "package_id", "")
+    let ver = j_str(c, "version", "")
+    if pkg.len > 0u64 && s.pack.apps[idx].package_id != pkg {
+        s.pack.apps[idx].package_id = pkg
+        s.bump_and_save_pack()
+    }
+    if st == "downloading" {
+        s.runtime[idx].status = .Downloading
+        s.runtime[idx].progress = j_u64(c, "progress", s.runtime[idx].progress)
+    } else if st == "installing" {
+        s.runtime[idx].progress = 100u64
+        s.runtime[idx].status = .Installing
+    } else if st == "installed" {
+        s.runtime[idx].installed_version = if ver.len > 0u64 { ver } else { s.runtime[idx].latest_version.clone() }
+        s.runtime[idx].status = .UpToDate
+        s.runtime[idx].error = ""
+        s.emit(ACT_REFRESH_INSTALLED, "")
+        s.installing_now = false
+        s.pump_install_queue()
+    } else {
+        s.runtime[idx].status = .Error
+        s.runtime[idx].error = j_str(c, "error", "install failed")
+        s.installing_now = false
+        s.pump_install_queue()
+    }
+    true
+}
+
+priv fn AppCore.on_import_result(mut s: AppCore, payload: str) -> bool {
+    if try_decode_pack(payload) is .Some(p) {
+        s.replace_pack(move p)
+        s.screen = .Apps
+    }
+    true
+}
+
+priv fn AppCore.on_gist_result(mut s: AppCore, payload: str) -> bool {
+    let raw = std.bytes.of_str(payload)
+    let c = std.json.Cursor.new(raw.view_of())
+    let ok = j_bool(c, "ok", false)
+    let msg = j_str(c, "message", "")
+    let gid = j_str(c, "gist_id", "")
+    if gid.len > 0u64 && gid != s.sync.gist_id {
+        s.sync.gist_id = gid
+        s.emit(ACT_SAVE_SYNC, encode_sync_settings(s.sync))
+    }
+    if !ok {
+        s.gist_status = if msg.len > 0u64 { msg } else { "sync failed" }
+        return true
+    }
+    if try_decode_pack(j_str(c, "remote_json", "")) is .Some(remote)
+        && lww_decide(s.pack.updated_at, remote.updated_at) == .UseRemote
+    {
+        s.replace_pack(move remote)
+        s.gist_status = "pulled newer pack"
+        return true
+    }
+    s.gist_status = if msg.len > 0u64 { msg } else { "synced" }
+    true
+}

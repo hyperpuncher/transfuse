@@ -1,0 +1,376 @@
+namespace transfuse_core
+
+@derive(Copy, Eq, Show)
+pub enum ProviderKind {
+    GitHub
+    GitLab
+    Forgejo
+    FDroid
+}
+
+@derive(Eq, Show)
+pub struct ParsedRepo {
+    pub kind: ProviderKind
+    pub host: str
+    pub owner: str
+    pub repo: str
+    pub package_id: str
+}
+
+@derive(Eq, Show)
+pub struct AssetInfo {
+    pub name: str
+    pub url: str
+    pub size: u64 = 0u64
+}
+
+@derive(Eq, Show)
+pub struct ReleaseInfo {
+    pub tag: str
+    pub title: str
+    pub version_code: u64 = 0u64
+    pub prerelease: bool = false
+    pub assets: Vec<AssetInfo> = Vec.new()
+}
+
+priv fn str_slice(s: str, start: u64, end: u64) -> str {
+    let raw = std.bytes.of_str(s)
+    std.text.from_utf8_lossy(raw.view_of()[start..end])
+}
+
+priv fn trim_slashes(s: str) -> str {
+    std.text.trim_bytes(s, |b| b == 47u8 || b == 32u8 || b == 9u8 || b == 10u8 || b == 13u8)
+}
+
+priv fn strip_prefix_str(s: str, prefix: str) -> Option<str> {
+    try { .Some(std.text.strip_prefix(s, prefix)?) } catch { std.NotFound => .None }
+}
+
+priv fn strip_git_suffix(s: str) -> str {
+    try { std.text.strip_suffix(s, ".git")? } catch { std.NotFound => s }
+}
+
+priv fn split_slash(s: str) -> Vec<str> {
+    let parts = Vec<str>.new()
+    let start = 0u64
+    for i in 0u64..s.len {
+        if s.byte(i) == 47u8 {
+            if i > start {
+                parts.push(str_slice(s, start, i))
+            }
+            start = i + 1u64
+        }
+    }
+    if start < s.len {
+        parts.push(str_slice(s, start, s.len))
+    }
+    parts
+}
+
+pub fn parse_repo(raw: str) -> Option<ParsedRepo> {
+    let s = trim_slashes(raw)
+    if s.len == 0u64 { return .None }
+
+    match strip_prefix_str(s, "github:") {
+        .Some(rest) => {
+            let p = split_slash(trim_slashes(rest))
+            if p.len() < 2u64 { return .None }
+            return .Some(ParsedRepo {
+                kind: .GitHub,
+                host: "github.com",
+                owner: p[0u64].clone(),
+                repo: strip_git_suffix(p[1u64].clone()),
+                package_id: "",
+            })
+        }
+        .None => {}
+    }
+
+    match strip_prefix_str(s, "gitlab:") {
+        .Some(rest) => {
+            let p = split_slash(trim_slashes(rest))
+            if p.len() == 2u64 {
+                return .Some(ParsedRepo {
+                    kind: .GitLab,
+                    host: "gitlab.com",
+                    owner: p[0u64].clone(),
+                    repo: strip_git_suffix(p[1u64].clone()),
+                    package_id: "",
+                })
+            } else if p.len() >= 3u64 {
+                return .Some(ParsedRepo {
+                    kind: .GitLab,
+                    host: p[0u64].clone(),
+                    owner: p[1u64].clone(),
+                    repo: strip_git_suffix(p[2u64].clone()),
+                    package_id: "",
+                })
+            }
+            return .None
+        }
+        .None => {}
+    }
+
+    let forge_rest: Option<str> = match strip_prefix_str(s, "forgejo:") {
+        .Some(r) => .Some(r)
+        .None => strip_prefix_str(s, "gitea:")
+    }
+    match forge_rest {
+        .Some(rest) => {
+            let p = split_slash(trim_slashes(rest))
+            if p.len() < 3u64 { return .None }
+            return .Some(ParsedRepo {
+                kind: .Forgejo,
+                host: p[0u64].clone(),
+                owner: p[1u64].clone(),
+                repo: strip_git_suffix(p[2u64].clone()),
+                package_id: "",
+            })
+        }
+        .None => {}
+    }
+
+    match strip_prefix_str(s, "fdroid:") {
+        .Some(rest) => {
+            let pkg = trim_slashes(rest)
+            if pkg.len == 0u64 { return .None }
+            return .Some(ParsedRepo {
+                kind: .FDroid,
+                host: "f-droid.org",
+                owner: "",
+                repo: "",
+                package_id: pkg,
+            })
+        }
+        .None => {}
+    }
+
+    let no_scheme = match strip_prefix_str(s, "https://") {
+        .Some(r) => r
+        .None => match strip_prefix_str(s, "http://") {
+            .Some(r) => r
+            .None => s
+        }
+    }
+    let parts = split_slash(no_scheme)
+    if parts.len() < 2u64 { return .None }
+    let host = parts[0u64].clone()
+
+    if host == "github.com" || host == "www.github.com" {
+        if parts.len() < 3u64 { return .None }
+        return .Some(ParsedRepo {
+            kind: .GitHub,
+            host: "github.com",
+            owner: parts[1u64].clone(),
+            repo: strip_git_suffix(parts[2u64].clone()),
+            package_id: "",
+        })
+    }
+
+    if host == "f-droid.org" || host == "www.f-droid.org" {
+        for i in 1u64..parts.len() {
+            if parts[i] == "packages" && i + 1u64 < parts.len() {
+                return .Some(ParsedRepo {
+                    kind: .FDroid,
+                    host: "f-droid.org",
+                    owner: "",
+                    repo: "",
+                    package_id: parts[i + 1u64].clone(),
+                })
+            }
+        }
+        return .None
+    }
+
+    if host == "gitlab.com" || host.starts_with("gitlab.") {
+        if parts.len() < 3u64 { return .None }
+        return .Some(ParsedRepo {
+            kind: .GitLab,
+            host,
+            owner: parts[1u64].clone(),
+            repo: strip_git_suffix(parts[2u64].clone()),
+            package_id: "",
+        })
+    }
+
+    if host.contains(".") && parts.len() >= 3u64 {
+        return .Some(ParsedRepo {
+            kind: .Forgejo,
+            host,
+            owner: parts[1u64].clone(),
+            repo: strip_git_suffix(parts[2u64].clone()),
+            package_id: "",
+        })
+    }
+
+    if !host.contains(".") && parts.len() == 2u64 {
+        return .Some(ParsedRepo {
+            kind: .GitHub,
+            host: "github.com",
+            owner: parts[0u64].clone(),
+            repo: strip_git_suffix(parts[1u64].clone()),
+            package_id: "",
+        })
+    }
+
+    .None
+}
+
+pub fn default_name(p: ParsedRepo) -> str {
+    match p.kind {
+        .FDroid => p.package_id.clone()
+        _ => p.repo.clone()
+    }
+}
+
+pub fn releases_api_url(p: ParsedRepo) -> str {
+    match p.kind {
+        .GitHub => "https://api.github.com/repos/${p.owner}/${p.repo}/releases?per_page=25"
+        .GitLab => "https://${p.host}/api/v4/projects/${p.owner}%2F${p.repo}/releases?per_page=10"
+        .Forgejo => "https://${p.host}/api/v1/repos/${p.owner}/${p.repo}/releases?limit=10"
+        .FDroid => "https://f-droid.org/api/v1/packages/${p.package_id}"
+    }
+}
+
+pub fn parse_github_releases(json: str) -> Vec<ReleaseInfo> {
+    let out = Vec<ReleaseInfo>.new()
+    let raw = std.bytes.of_str(json)
+    let it = std.json.Cursor.new(raw.view_of())
+    while true {
+        let next = try { it.next_elem()? } catch { std.json.Bad => return out }
+        match next {
+            .None => break
+            .Some(rel) => {
+                let draft = try { rel.bool_or("draft", false)? } catch { std.json.Bad => false }
+                if draft { continue }
+                let tag = try { rel.str_or("tag_name", "")? } catch { std.json.Bad => "" }
+                let title = try { rel.str_or("name", tag)? } catch { std.json.Bad => tag.clone() }
+                let prerelease = try { rel.bool_or("prerelease", false)? } catch { std.json.Bad => false }
+                let assets = Vec<AssetInfo>.new()
+                let opt_assets = try { rel.get_field("assets")? } catch { std.json.Bad => .None }
+                match opt_assets {
+                    .Some(arr) => {
+                        let ait = arr
+                        while true {
+                            let anext = try { ait.next_elem()? } catch { std.json.Bad => break }
+                            match anext {
+                                .None => break
+                                .Some(a) => {
+                                    let aname = try { a.str_or("name", "")? } catch { std.json.Bad => "" }
+                                    let aurl = try { a.str_or("browser_download_url", "")? } catch { std.json.Bad => "" }
+                                    let asize = try { a.u64_or("size", 0u64)? } catch { std.json.Bad => 0u64 }
+                                    if aname.len > 0u64 && aurl.len > 0u64 {
+                                        assets.push(AssetInfo { name: aname, url: aurl, size: asize })
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    .None => {}
+                }
+                if tag.len > 0u64 {
+                    out.push(ReleaseInfo { tag, title, version_code: 0u64, prerelease, assets })
+                }
+            }
+        }
+    }
+    out
+}
+
+pub fn parse_gitlab_releases(json: str) -> Vec<ReleaseInfo> {
+    let out = Vec<ReleaseInfo>.new()
+    let raw = std.bytes.of_str(json)
+    let it = std.json.Cursor.new(raw.view_of())
+    while true {
+        let next = try { it.next_elem()? } catch { std.json.Bad => return out }
+        match next {
+            .None => break
+            .Some(rel) => {
+                let tag = try { rel.str_or("tag_name", "")? } catch { std.json.Bad => "" }
+                let title = try { rel.str_or("name", tag)? } catch { std.json.Bad => tag.clone() }
+                let prerelease = try { rel.bool_or("upcoming_release", false)? } catch { std.json.Bad => false }
+                let assets = Vec<AssetInfo>.new()
+                let opt_assets = try { rel.get_field("assets")? } catch { std.json.Bad => .None }
+                match opt_assets {
+                    .Some(aobj) => {
+                        let opt_links = try { aobj.get_field("links")? } catch { std.json.Bad => .None }
+                        match opt_links {
+                            .Some(arr) => {
+                                let ait = arr
+                                while true {
+                                    let anext = try { ait.next_elem()? } catch { std.json.Bad => break }
+                                    match anext {
+                                        .None => break
+                                        .Some(a) => {
+                                            let aname = try { a.str_or("name", "")? } catch { std.json.Bad => "" }
+                                            let direct = try { a.str_or("direct_asset_url", "")? } catch { std.json.Bad => "" }
+                                            let fallback_url = try { a.str_or("url", "")? } catch { std.json.Bad => "" }
+                                            let aurl = if direct.len > 0u64 { direct } else { fallback_url }
+                                            if aname.len > 0u64 && aurl.len > 0u64 {
+                                                assets.push(AssetInfo { name: aname, url: aurl, size: 0u64 })
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            .None => {}
+                        }
+                    }
+                    .None => {}
+                }
+                if tag.len > 0u64 {
+                    out.push(ReleaseInfo { tag, title, version_code: 0u64, prerelease, assets })
+                }
+            }
+        }
+    }
+    out
+}
+
+pub fn parse_fdroid_package(package_id: str, json: str) -> Vec<ReleaseInfo> {
+    let out = Vec<ReleaseInfo>.new()
+    let raw = std.bytes.of_str(json)
+    let c = std.json.Cursor.new(raw.view_of())
+    let opt_pkgs = try { c.get_field("packages")? } catch { std.json.Bad => return out }
+    match opt_pkgs {
+        .Some(arr) => {
+            let it = arr
+            while true {
+                let next = try { it.next_elem()? } catch { std.json.Bad => break }
+                match next {
+                    .None => break
+                    .Some(pkg) => {
+                        let vname = try { pkg.str_or("versionName", "")? } catch { std.json.Bad => "" }
+                        let vcode = try { pkg.u64_or("versionCode", 0u64)? } catch { std.json.Bad => 0u64 }
+                        if vcode > 0u64 {
+                            let vcode_str = "$vcode"
+                            let tag = if vname.len > 0u64 { vname } else { vcode_str.clone() }
+                            let fname = "${package_id}_${vcode_str}.apk"
+                            let url = "https://f-droid.org/repo/${fname}"
+                            let assets = Vec<AssetInfo>.new()
+                            assets.push(AssetInfo { name: fname, url, size: 0u64 })
+                            out.push(ReleaseInfo {
+                                tag: tag.clone(),
+                                title: tag,
+                                version_code: vcode,
+                                prerelease: false,
+                                assets,
+                            })
+                        }
+                    }
+                }
+            }
+        }
+        .None => {}
+    }
+    out
+}
+
+pub fn parse_releases(p: ParsedRepo, json: str) -> Vec<ReleaseInfo> {
+    match p.kind {
+        .GitHub => parse_github_releases(json)
+        .Forgejo => parse_github_releases(json)
+        .GitLab => parse_gitlab_releases(json)
+        .FDroid => parse_fdroid_package(p.package_id, json)
+    }
+}

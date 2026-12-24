@@ -1,0 +1,97 @@
+namespace transfuse_core
+
+test "score_apk prefers arm64-v8a over universal over armeabi-v7a and rejects x86" {
+    let dev = DeviceProfile.from_csv("arm64-v8a,armeabi-v7a,armeabi")
+    let s_arm64 = score_apk("app-arm64-v8a-release.apk", dev)
+    let s_univ = score_apk("app-universal-release.apk", dev)
+    let s_arm32 = score_apk("app-armeabi-v7a-release.apk", dev)
+    let s_x86 = score_apk("app-x86_64-release.apk", dev)
+    let s_wear = score_apk("pocketcasts-wear-arm64-v8a.apk", dev)
+    let s_txt = score_apk("checksums.txt", dev)
+
+    assert s_arm64 > s_univ
+    assert s_univ > s_arm32
+    assert s_x86 == REJECT_SCORE
+    assert s_txt == REJECT_SCORE
+    assert s_arm64 > s_wear
+}
+
+test "pick_best_apk falls back to older release when newest has no apk" {
+    let dev = DeviceProfile.arm64_default()
+    let rels = Vec<ReleaseInfo>.new()
+
+    // Newest release is desktop-only (no .apk)
+    let a1 = Vec<AssetInfo>.new()
+    a1.push(AssetInfo { name: "app-linux-x64.tar.gz", url: "https://example.com/linux.tar.gz" })
+    rels.push(ReleaseInfo { tag: "v2.1.0", title: "Desktop hotfix", assets: a1 })
+
+    // Previous release has android APKs
+    let a2 = Vec<AssetInfo>.new()
+    a2.push(AssetInfo { name: "app-x86_64.apk", url: "https://example.com/x86.apk" })
+    a2.push(AssetInfo { name: "app-universal.apk", url: "https://example.com/univ.apk" })
+    a2.push(AssetInfo { name: "app-arm64-v8a-foss.apk", url: "https://example.com/arm64.apk" })
+    rels.push(ReleaseInfo { tag: "v2.0.0", title: "Mobile v2.0.0", assets: a2 })
+
+    let app = AppEntry { repo: "github:example/app" }
+    let .Some(sel) = pick_best_apk(rels, dev, app) else { assert false; return }
+    assert sel.release_tag == "v2.0.0"
+    assert sel.asset_name == "app-arm64-v8a-foss.apk"
+}
+
+test "pick_best_apk respects title_filter, apk filter, and prerelease" {
+    let dev = DeviceProfile.arm64_default()
+    let rels = Vec<ReleaseInfo>.new()
+
+    let a_pre = Vec<AssetInfo>.new()
+    a_pre.push(AssetInfo { name: "BraveMonoarm64.apk", url: "https://example.com/nightly.apk" })
+    rels.push(ReleaseInfo { tag: "v1.80.0-nightly", title: "Nightly v1.80", prerelease: true, assets: a_pre })
+
+    let a_rel = Vec<AssetInfo>.new()
+    a_rel.push(AssetInfo { name: "Bravearm64.apk", url: "https://example.com/arm64.apk" })
+    a_rel.push(AssetInfo { name: "BraveMonoarm64.apk", url: "https://example.com/mono.apk" })
+    rels.push(ReleaseInfo { tag: "v1.79.1", title: "Release v1.79.1", prerelease: false, assets: a_rel })
+
+    let app = AppEntry {
+        repo: "github:brave/brave-browser",
+        filter: ".*Monoarm64.*",
+        title_filter: "Release.*",
+        prerelease: false,
+    }
+    let .Some(sel) = pick_best_apk(rels, dev, app) else { assert false; return }
+    assert sel.release_tag == "v1.79.1"
+    assert sel.asset_name == "BraveMonoarm64.apk"
+}
+
+test "compare_versions handles semver and v-prefix" {
+    assert compare_versions("v1.10.0", "v1.9.2") == 1i32
+    assert compare_versions("1.9.2", "v1.9.2") == 0i32
+    assert compare_versions("v1.2.0", "v2.0.0") == -1i32
+    assert is_newer_version("v3.4.0", "3.3.1")
+    assert !is_newer_version("v3.3.1", "3.3.1")
+}
+
+test "pick_best_apk skips legacy splits and prefers canonical apk" {
+    let dev = DeviceProfile.arm64_default()
+    let rels = Vec<ReleaseInfo>.new()
+    let a = Vec<AssetInfo>.new()
+    a.push(AssetInfo { name: "Telegram-X-0.29.1.1817-legacy.apk", url: "https://example.com/legacy.apk" })
+    a.push(AssetInfo { name: "Telegram-X-0.29.1.1817-lollipop.apk", url: "https://example.com/lollipop.apk" })
+    a.push(AssetInfo { name: "Telegram-X-0.29.1.1817-marshmallow.apk", url: "https://example.com/mm.apk" })
+    a.push(AssetInfo { name: "Telegram-X-0.29.1.1817.apk", url: "https://example.com/main.apk" })
+    rels.push(ReleaseInfo { tag: "v0.29.1.1817", title: "v0.29.1.1817", assets: a })
+
+    let app = AppEntry { repo: "github:TGX-Android/Telegram-X" }
+    let .Some(sel) = pick_best_apk(rels, dev, app) else { assert false; return }
+    assert sel.asset_name == "Telegram-X-0.29.1.1817.apk"
+
+    // tv- prefix penalized on phone, preferred on TV
+    let phone = DeviceProfile.arm64_default()
+    let tv = DeviceProfile { abis: phone.abis.clone(), is_tv: true }
+    assert score_apk("tv-8.26.4.apk", phone) < score_apk("app-8.26.4.apk", phone)
+    assert score_apk("tv-8.26.4.apk", tv) > score_apk("app-8.26.4.apk", tv)
+
+    // -x64 / x64.apk rejected on arm64; nonRoot preferred over root
+    assert score_apk("LocalSend-1.19.1-android-x64.apk", phone) == REJECT_SCORE
+    assert score_apk("BraveMonox64.apk", phone) == REJECT_SCORE
+    assert score_apk("app-nonRoot-release.apk", phone) > score_apk("app-root-release.apk", phone)
+}

@@ -1,0 +1,540 @@
+namespace transfuse_app
+
+extern service ViewBridge {
+    fn register_view(vm: u64) -> i32 = "blood_android_register_view";
+    fn register_bridge(vm: u64) -> i32 = "transfuse_register_bridge";
+    fn emit_action(code: i32, payload: [u8]) -> i32 = "transfuse_emit_action";
+}
+
+@export("JNI_OnLoad")
+pub fn jni_on_load(vm: u64, reserved: u64) -> i32 needs { ViewBridge } {
+    let _ = reserved
+    let ver = ViewBridge.register_view(vm)
+    if ver < 0i32 { return ver }
+    let _ = ViewBridge.register_bridge(vm)
+    ver
+}
+
+priv const EV_EDGES: u32 = 257u32
+priv const EV_EXTERNAL: u32 = 265u32
+priv const EV_TEXT_SCALE: u32 = 266u32
+priv const REQ_BACK: u32 = 32u32
+priv const EV_APP_ICON: i32 = 109i32
+priv const EV_THEME: i32 = 110i32
+priv const EV_TV_MODE: i32 = 111i32
+priv const EV_DPAD: i32 = 112i32
+priv const TOKEN_HELP_URL: str = "https://github.com/settings/personal-access-tokens/new?name=transfuse&description=sync+transfuse+app+pack+via+gist&expires_in=365&gists=write"
+
+@derive(Eq)
+pub enum Msg {
+    UpdateAll
+    OpenAddSearch
+    OpenSettings
+    Back
+    EditApp(u64)
+    InstallOne(u64)
+    ToggleSelect(u64)
+    SelectAll
+    ExitSelect
+    InstallSelected
+    TvCheckAll
+    TvFocusRow(u64)
+    LaunchApp(u64)
+    SetQuery(str)
+    RunSearch
+    SetSearchSource(str)
+    PickSearchResult(u64)
+    PickDirectQuery
+    TogglePrerelease
+    SaveApp
+    SaveAndInstall
+    DeleteApp
+    ExportPack
+    ImportPack
+    SyncGist
+    OpenTokenHelp
+    CycleInterval
+    SaveSettings
+    SetRepo(str)
+    SetName(str)
+    SetFilter(str)
+    SetTitleFilter(str)
+    SetToken(str)
+    SetGistId(str)
+}
+
+pub struct AppModel {
+    pub core: transfuse_core.AppCore = transfuse_core.AppCore.new()
+    pub edges: ui.android.Insets = ui.android.Insets.zero()
+    pub font_scale: f32 = 1.0
+    pub initialized: bool = false
+    pub icons: IconAtlas = IconAtlas {}
+    pub edit_rev: u64 = 0u64
+    pub edit_anchor: u32 = 0u32
+    pub edit_caret: u32 = 0u32
+    pub pull_dp: f32 = 0.0
+    pub app_icons: Vec<u32> = Vec.new()
+    pub focused_id: ui.Id = ui.NO_KEY
+    pub pending_focus_search: bool = false
+    pub dark: bool = true
+    pub selecting: bool = false
+    pub selected: Vec<bool> = Vec.new()
+    pub press_active: bool = false
+    pub press_idx: u64 = 0u64
+    pub press_x: f32 = 0.0
+    pub press_y: f32 = 0.0
+    pub press_start_ns: u64 = 0u64
+    pub long_pressed: bool = false
+    pub tv_mode: bool = false
+    pub tv_zone: u64 = 1u64
+    pub tv_top_btn: u64 = 0u64
+    pub tv_row: u64 = 0u64
+    pub tv_det_btn: u64 = 0u64
+}
+
+pub struct AppInstance {
+    pub surface: ui.android.Surface<Msg>
+    pub model: AppModel
+}
+
+priv fn decode_edge(data: [u8], at: u64) -> ui.android.Insets {
+    ui.android.Insets {
+        left: std.bytes.load_u32_le(data, at).to_f32() / 16.0,
+        top: std.bytes.load_u32_le(data, at + 4u64).to_f32() / 16.0,
+        right: std.bytes.load_u32_le(data, at + 8u64).to_f32() / 16.0,
+        bottom: std.bytes.load_u32_le(data, at + 12u64).to_f32() / 16.0,
+    }
+}
+
+priv fn cover_insets(a: ui.android.Insets, b: ui.android.Insets) -> ui.android.Insets {
+    ui.android.Insets {
+        left: std.num.max<f32>(a.left, b.left),
+        top: std.num.max<f32>(a.top, b.top),
+        right: std.num.max<f32>(a.right, b.right),
+        bottom: std.num.max<f32>(a.bottom, b.bottom),
+    }
+}
+
+priv fn decode_combined_edges(data: [u8]) -> Option<ui.android.Insets> {
+    if data.len() != 64u64 { return .None }
+    .Some(cover_insets(
+        cover_insets(decode_edge(data, 0u64), decode_edge(data, 16u64)),
+        cover_insets(decode_edge(data, 32u64), decode_edge(data, 48u64)),
+    ))
+}
+
+priv fn on_msg(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    match move msg {
+        .UpdateAll => m.core.update_all()
+        .OpenAddSearch => {
+            m.core.open_add_search()
+            m.pending_focus_search = true
+            cmds.focus(id_search())
+        }
+        .OpenSettings => { m.core.screen = .Settings }
+        .Back => match m.core.screen {
+            .EditApp => { m.core.screen = if m.core.editing_index is .Some(_) { .Apps } else { .AddSearch } }
+            .AddSearch => { m.core.screen = .Apps }
+            .Settings => {
+                m.core.save_sync_settings()
+                m.core.screen = .Apps
+            }
+            .Apps => if m.selecting {
+                m.selecting = false
+                m.selected.clear()
+            }
+        }
+        .EditApp(idx) => m.core.open_edit(idx)
+        .InstallOne(idx) => m.core.install_app(idx)
+        .ToggleSelect(idx) => {
+            let n = m.core.pack.apps.len()
+            while m.selected.len() < n { m.selected.push(false) }
+            if idx < m.selected.len() { m.selected[idx] = !m.selected[idx] }
+            let any = false
+            for i in 0u64..n {
+                if i < m.selected.len() && m.selected[i] { any = true }
+            }
+            if !any { m.selecting = false }
+        }
+        .SelectAll => {
+            let n = m.core.pack.apps.len()
+            while m.selected.len() < n { m.selected.push(false) }
+            let all_sel = true
+            for i in 0u64..n {
+                if !m.selected[i] { all_sel = false }
+            }
+            let next = !all_sel
+            for i in 0u64..n { m.selected[i] = next }
+        }
+        .ExitSelect => {
+            m.selecting = false
+            m.selected.clear()
+        }
+        .InstallSelected => {
+            for i in 0u64..m.core.pack.apps.len() {
+                if i < m.selected.len() && m.selected[i] { m.core.enqueue_install(i) }
+            }
+            m.selecting = false
+            m.selected.clear()
+        }
+        .TvCheckAll => {
+            m.core.auto_sync_gist()
+            m.core.check_all()
+        }
+        .TvFocusRow(pos) => {
+            m.tv_zone = 1u64
+            m.tv_row = pos
+        }
+        .LaunchApp(idx) => {
+            if idx < m.core.pack.apps.len() && m.core.pack.apps[idx].package_id.len > 0u64 {
+                m.core.emit(transfuse_core.ACT_LAUNCH_APP, m.core.pack.apps[idx].package_id)
+            }
+        }
+        .SetQuery(s) => { m.core.search_query = move s }
+        .RunSearch => m.core.run_search()
+        .SetSearchSource(s) => {
+            m.core.search_source = move s
+            if m.core.search_query.len >= 2u64 { m.core.run_search() }
+        }
+        .PickSearchResult(idx) => if idx < m.core.search_results.len() {
+            let r = m.core.search_results[idx].clone()
+            m.core.pick_search_result(r.name, r.repo)
+        }
+        .PickDirectQuery => m.core.pick_search_result("", std.text.trim(m.core.search_query))
+        .TogglePrerelease => { m.core.form_prerelease = !m.core.form_prerelease }
+        .SaveApp => { let _ = m.core.save_form() }
+        .SaveAndInstall => m.core.save_and_install()
+        .DeleteApp => m.core.delete_editing()
+        .ExportPack => m.core.trigger_export()
+        .ImportPack => m.core.trigger_import()
+        .SyncGist => {
+            m.core.save_sync_settings()
+            m.core.trigger_gist_sync()
+        }
+        .OpenTokenHelp => m.core.emit(transfuse_core.ACT_OPEN_URL, TOKEN_HELP_URL)
+        .CycleInterval => {
+            let h = m.core.sync.auto_update_hours
+            m.core.sync.auto_update_hours = if h == 0u64 { 6u64 } else if h == 6u64 { 12u64 } else if h == 12u64 { 24u64 } else { 0u64 }
+        }
+        .SaveSettings => {
+            m.core.save_sync_settings()
+            m.core.screen = .Apps
+        }
+        .SetRepo(s) => { m.core.form_repo = move s }
+        .SetName(s) => { m.core.form_name = move s }
+        .SetFilter(s) => { m.core.form_filter = move s }
+        .SetTitleFilter(s) => { m.core.form_title_filter = move s }
+        .SetToken(s) => { m.core.sync.gist_token = move s }
+        .SetGistId(s) => { m.core.sync.gist_id = move s }
+    }
+    move cmds
+}
+
+priv fn flush_actions(mut m: AppModel) needs { ViewBridge } {
+    for act in m.core.drain_actions() {
+        let raw = std.bytes.of_str(act.payload)
+        ViewBridge.emit_action(act.code, raw.view_of())
+    }
+}
+
+priv fn requests_for(inst: AppInstance, dirty: u32) -> u32 {
+    let has_focus = !inst.surface.inner.window.focused().is_none()
+    let base = inst.surface.requests(if dirty > 0u32 || has_focus { 1u32 } else { 0u32 }, false)
+    let f1 = if inst.model.press_active { base | 1u32 } else { base }
+    let f2 = if has_focus { f1 | ui.android.REQ_WANTS_KEYBOARD } else { f1 }
+    if !(inst.model.core.screen is .Apps) || inst.model.selecting { f2 | REQ_BACK } else { f2 }
+}
+
+priv fn handle_pull_to_refresh(mut inst: AppInstance, mods: u32, b: i32) needs { ViewBridge } {
+    let phase = (mods >> 16u32) & 7u32
+    if phase == 2u32 || phase == 3u32 {
+        let dy = b.to_f32() / 16.0
+        if dy > 0.0 || inst.model.pull_dp > 0.0 {
+            inst.model.pull_dp = std.num.max<f32>(0.0, std.num.min<f32>(72.0, inst.model.pull_dp + dy * 0.55))
+            inst.surface.inner.window.invalidate()
+        }
+    } else if phase == 5u32 {
+        if inst.model.pull_dp >= 48.0 {
+            inst.model.core.auto_sync_gist()
+            inst.model.core.check_all()
+            flush_actions(mut inst.model)
+        }
+        if inst.model.pull_dp > 0.0 {
+            inst.model.pull_dp = 0.0
+            inst.surface.inner.window.invalidate()
+        }
+    } else if phase == 6u32 && inst.model.pull_dp > 0.0 {
+        inst.model.pull_dp = 0.0
+        inst.surface.inner.window.invalidate()
+    }
+}
+
+@export("blood_android_open")
+pub fn android_open(snapshot: [u8]) -> u64 {
+    let _ = snapshot
+    let inst = AppInstance {
+        surface: ui.android.Surface.new<Msg>(2048u64, ui.tokens.Theme.Dark),
+        model: AppModel {},
+    }
+    std.hot.box_new<AppInstance>(move inst)
+}
+
+@export("blood_android_close")
+pub fn android_close(handle: u64) -> bool { std.hot.try_box_drop<AppInstance>(handle) }
+
+@export("blood_android_event")
+pub fn android_event(
+    handle: u64, kind: u32, mods: u32, a: i32, b: i32, now_ns: u64, reduce_motion: bool, text: [u8],
+) -> u32 needs { ui.WindowHost, ViewBridge } {
+    let res = std.hot.try_with_box_mut<AppInstance, u32>(handle, |mut inst| {
+        if !inst.model.initialized {
+            inst.model.initialized = true
+            inst.model.icons = upload_icon_atlas(handle, inst.model.dark, inst.model.icons)
+            inst.model.core.emit(transfuse_core.ACT_INIT, "")
+            flush_actions(mut inst.model)
+        }
+        inst.surface.inner.window.prefer(if reduce_motion { .Instant } else { .Full })
+
+        if kind == EV_EDGES {
+            if decode_combined_edges(text) is .Some(e) {
+                inst.model.edges = e
+                inst.surface.inner.window.invalidate()
+            }
+            return requests_for(inst, 0u32)
+        }
+
+        if kind == EV_TEXT_SCALE {
+            if a > 0i32 {
+                inst.model.font_scale = std.num.max<f32>(0.85, std.num.min<f32>(1.6, a.to_f32() / 1000.0))
+                inst.surface.inner.window.invalidate()
+            }
+            return requests_for(inst, 0u32)
+        }
+
+        if kind == EV_EXTERNAL {
+            if a == EV_APP_ICON && text.len() == 4u64 + 96u64 * 96u64 * 4u64 {
+                let idx = std.bytes.load_u32_le(text, 0u64).to_u64()
+                while inst.model.app_icons.len() <= idx { inst.model.app_icons.push(0u32) }
+                let tid = ui.WindowHost.image(handle, inst.model.app_icons[idx].to_u64(), text[4u64..text.len()], 96u64, 96u64).to_u32()
+                if tid > 0u32 {
+                    inst.model.app_icons[idx] = tid
+                    inst.surface.inner.window.invalidate()
+                }
+                return requests_for(inst, 0u32)
+            }
+            if a == EV_THEME {
+                let want_dark = inst.model.tv_mode || std.text.from_utf8_lossy(text) != "light"
+                if want_dark != inst.model.dark {
+                    inst.model.dark = want_dark
+                    inst.model.icons = upload_icon_atlas(handle, inst.model.dark, inst.model.icons)
+                    inst.surface.inner.window.invalidate()
+                }
+                return requests_for(inst, 0u32)
+            }
+            if a == EV_TV_MODE {
+                let want_tv = std.text.from_utf8_lossy(text) == "tv"
+                if want_tv != inst.model.tv_mode {
+                    inst.model.tv_mode = want_tv
+                    if want_tv && !inst.model.dark {
+                        inst.model.dark = true
+                        inst.model.icons = upload_icon_atlas(handle, true, inst.model.icons)
+                    }
+                    inst.surface.inner.window.invalidate()
+                }
+                return requests_for(inst, 0u32)
+            }
+            if a == EV_DPAD {
+                if handle_tv_dpad(mut inst.model, std.text.from_utf8_lossy(text)) {
+                    flush_actions(mut inst.model)
+                    inst.surface.inner.window.invalidate()
+                }
+                return requests_for(inst, 0u32)
+            }
+            let prev_len = inst.model.core.pack.apps.len()
+            let prev_ts = inst.model.core.pack.updated_at
+            if inst.model.core.handle_external(a, std.text.from_utf8_lossy(text)) {
+                if (a == transfuse_core.EV_IMPORT_RESULT || a == transfuse_core.EV_GIST_RESULT)
+                    && (inst.model.core.pack.apps.len() != prev_len || inst.model.core.pack.updated_at != prev_ts)
+                {
+                    let empty: Vec<u8> = Vec.new()
+                    for tid in inst.model.app_icons {
+                        if tid > 0u32 { let _ = ui.WindowHost.image(handle, tid.to_u64(), empty.view_of(), 0u64, 0u64) }
+                    }
+                    inst.model.app_icons.clear()
+                }
+                flush_actions(mut inst.model)
+                inst.surface.inner.window.invalidate()
+            }
+            return requests_for(inst, 0u32)
+        }
+
+        if kind == EV_EDIT && text.len() >= 16u64 {
+            let fid = std.bytes.load_u64_le(text, 0u64)
+            if std.bytes.load_u64_le(text, 8u64) == inst.model.edit_rev {
+                let txt = std.text.from_utf8_lossy(text[16u64..text.len()])
+                if a >= 0i32 { inst.model.edit_anchor = a.to_u32() }
+                if b >= 0i32 { inst.model.edit_caret = b.to_u32() }
+                if fid == id_search().bits { inst.model.core.search_query = move txt }
+                else if fid == id_repo().bits { inst.model.core.form_repo = move txt }
+                else if fid == id_name().bits { inst.model.core.form_name = move txt }
+                else if fid == id_filter().bits { inst.model.core.form_filter = move txt }
+                else if fid == id_title_filter().bits { inst.model.core.form_title_filter = move txt }
+                else if fid == id_token().bits { inst.model.core.sync.gist_token = move txt }
+                else if fid == id_gist_id().bits { inst.model.core.sync.gist_id = move txt }
+                inst.surface.inner.window.invalidate()
+            }
+            return requests_for(inst, 1u32)
+        }
+
+        if kind == EV_SUBMIT && text.len() >= 16u64 {
+            if std.bytes.load_u64_le(text, 0u64) == id_search().bits {
+                inst.model.core.run_search()
+                flush_actions(mut inst.model)
+                inst.surface.inner.window.invalidate()
+            }
+            return requests_for(inst, 1u32)
+        }
+
+        if kind == 6u32 && (inst.model.core.screen is .Apps) && inst.model.core.pack.apps.len() > 0u64 {
+            handle_pull_to_refresh(mut inst, mods, b)
+        }
+
+        let route_a = a
+        let route_b = b
+        if (inst.model.core.screen is .Apps) && inst.model.core.pack.apps.len() > 0u64 {
+            if kind == 4u32 {
+                let px = a.to_f32() / 16.0
+                let py = b.to_f32() / 16.0
+                inst.model.long_pressed = false
+                match hit_app_row(inst.surface, inst.model.core.pack.apps.len(), px, py) {
+                    .Some(row_i) => {
+                        inst.model.press_active = true
+                        inst.model.press_idx = row_i
+                        inst.model.press_x = px
+                        inst.model.press_y = py
+                        inst.model.press_start_ns = now_ns
+                    }
+                    .None => { inst.model.press_active = false }
+                }
+            } else if kind == 3u32 && inst.model.press_active {
+                if std.f32.abs(a.to_f32() / 16.0 - inst.model.press_x) > 12.0 || std.f32.abs(b.to_f32() / 16.0 - inst.model.press_y) > 12.0 {
+                    inst.model.press_active = false
+                }
+            } else if kind == 6u32 {
+                inst.model.press_active = false
+            } else if kind == 5u32 {
+                inst.model.press_active = false
+                if inst.model.long_pressed {
+                    inst.model.long_pressed = false
+                    route_a = -16000i32
+                    route_b = -16000i32
+                }
+            } else if kind == ui.engine.EV_TICK && inst.model.press_active && !inst.model.long_pressed
+                && now_ns >= inst.model.press_start_ns + 420_000_000u64
+            {
+                inst.model.press_active = false
+                inst.model.long_pressed = true
+                let n = inst.model.core.pack.apps.len()
+                while inst.model.selected.len() < n { inst.model.selected.push(false) }
+                inst.model.selecting = true
+                if inst.model.press_idx < inst.model.selected.len() {
+                    inst.model.selected[inst.model.press_idx] = !inst.model.selected[inst.model.press_idx]
+                }
+                inst.model.core.emit(transfuse_core.ACT_HAPTIC, "")
+                flush_actions(mut inst.model)
+                inst.surface.inner.window.invalidate()
+            }
+        } else {
+            inst.model.press_active = false
+        }
+
+        let ev = ui.engine.HostEvent { kind, mods, a: route_a, b: route_b, t_ns: now_ns }
+        let prev_focus = inst.surface.inner.window.focused()
+        ui.android.route_with(mut inst.surface.inner.window, mut inst.model, ev, draw_app, on_msg)
+        flush_actions(mut inst.model)
+        let cur_focus = inst.surface.inner.window.focused()
+        if cur_focus != prev_focus {
+            inst.model.focused_id = cur_focus
+            inst.model.edit_rev += 1u64
+            let clen = focused_field_value(inst.model, cur_focus).len.to_u32()
+            inst.model.edit_anchor = clen
+            inst.model.edit_caret = clen
+            inst.surface.inner.window.invalidate()
+        }
+
+        if kind == ui.engine.EV_TICK {
+            inst.surface.frame_with(inst.model, handle, draw_app)
+            if inst.model.pending_focus_search && (inst.model.core.screen is .AddSearch) {
+                inst.model.pending_focus_search = false
+                inst.surface.inner.window.input_with(mut inst.model, .Focus { id: id_search() }, draw_app, on_msg)
+                inst.model.focused_id = id_search()
+                inst.model.edit_rev += 1u64
+                inst.model.edit_anchor = 0u32
+                inst.model.edit_caret = 0u32
+                inst.surface.frame_with(inst.model, handle, draw_app)
+            }
+        }
+        requests_for(inst, 0u32)
+    })
+    match res { .Some(flags) => flags, .None => 0u32 }
+}
+
+@export("blood_android_snapshot")
+pub fn android_snapshot(handle: u64, mut out: [u8]) -> u64 { let _ = handle; let _ = out; 0u64 }
+
+priv fn hit_app_row(s: ui.android.Surface<Msg>, total: u64, x: f32, y: f32) -> Option<u64> {
+    let shown = s.inner.window.slab.shown
+    let list_id = ui.key("root").child("apps_stack").child("apps_col").child("list")
+    let g_inst = list_id.child("grp_inst")
+    let g_uninst = list_id.child("grp_uninst")
+    for i in 0u64..total {
+        let t1 = g_inst.child("row_${i}").child("inner")
+        let t2 = g_uninst.child("row_${i}").child("inner")
+        for n in 0u64..shown.id.len() {
+            if shown.id[n] == t1 || shown.id[n] == t2 {
+                let r = shown.presented[n]
+                if x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h {
+                    return .Some(i)
+                }
+            }
+        }
+    }
+    .None
+}
+
+pub fn id_search() -> ui.Id { ui.key("root").child("sbox").child("q") }
+pub fn id_repo() -> ui.Id { ui.key("root").child("form").child("c_main").child("g_repo").child("repo") }
+pub fn id_name() -> ui.Id { ui.key("root").child("form").child("c_main").child("g_name").child("name") }
+pub fn id_filter() -> ui.Id { ui.key("root").child("form").child("c_flt").child("g_flt").child("filter") }
+pub fn id_title_filter() -> ui.Id { ui.key("root").child("form").child("c_flt").child("g_tflt").child("title_filter") }
+pub fn id_token() -> ui.Id { ui.key("root").child("settings").child("c_gist").child("g_tok").child("token") }
+pub fn id_gist_id() -> ui.Id { ui.key("root").child("settings").child("c_gist").child("g_id").child("gist_id") }
+
+priv fn focused_field_value(m: AppModel, f: ui.Id) -> str {
+    if f == id_search() { return m.core.search_query.clone() }
+    if f == id_repo() { return m.core.form_repo.clone() }
+    if f == id_name() { return m.core.form_name.clone() }
+    if f == id_filter() { return m.core.form_filter.clone() }
+    if f == id_title_filter() { return m.core.form_title_filter.clone() }
+    if f == id_token() { return m.core.sync.gist_token.clone() }
+    if f == id_gist_id() { return m.core.sync.gist_id.clone() }
+    ""
+}
+
+@export("blood_android_editor")
+pub fn android_editor(handle: u64, mut out: [u8]) -> u64 {
+    let .Some(inst) = std.hot.try_box_take<AppInstance>(handle) else { return 0u64 }
+    let f = inst.surface.inner.window.focused()
+    let written = if f.is_none() {
+        0u64
+    } else {
+        let kb: u32 = if f == id_token() { 2u32 } else if f == id_repo() { 3u32 } else { 0u32 }
+        write_native_editor(
+            inst.surface, f, focused_field_value(inst.model, f),
+            inst.model.edit_rev, inst.model.edit_anchor, inst.model.edit_caret,
+            14.5 * inst.model.font_scale, if inst.model.dark { 0xF5F5F5u32 } else { 0x111111u32 }, kb, 0u32, mut out,
+        )
+    }
+    let _ = std.hot.try_box_put<AppInstance>(handle, move inst)
+    written
+}

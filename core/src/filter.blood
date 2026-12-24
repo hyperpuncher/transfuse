@@ -1,0 +1,233 @@
+namespace transfuse_core
+
+@derive(Eq, Show)
+pub struct DeviceProfile {
+    pub abis: Vec<str> = Vec.new()
+    pub is_tv: bool = false
+}
+
+pub fn DeviceProfile.arm64_default() -> DeviceProfile {
+    let abis = Vec<str>.new()
+    abis.push("arm64-v8a")
+    DeviceProfile { abis }
+}
+
+pub fn DeviceProfile.from_csv(csv: str) -> DeviceProfile {
+    let abis = Vec<str>.new()
+    let raw = std.bytes.of_str(csv)
+    let start = 0u64
+    for i in 0u64..csv.len {
+        if csv.byte(i) == 44u8 {
+            let part = std.text.trim(std.text.from_utf8_lossy(raw.view_of()[start..i]))
+            if part.len > 0u64 { abis.push(part) }
+            start = i + 1u64
+        }
+    }
+    if start < csv.len {
+        let part = std.text.trim(std.text.from_utf8_lossy(raw.view_of()[start..csv.len]))
+        if part.len > 0u64 { abis.push(part) }
+    }
+    if abis.len() == 0u64 {
+        abis.push("arm64-v8a")
+    }
+    DeviceProfile { abis }
+}
+
+pub fn DeviceProfile.has_abi(d: DeviceProfile, abi: str) -> bool {
+    for i in 0u64..d.abis.len() {
+        if d.abis[i] == abi { return true }
+    }
+    false
+}
+
+@derive(Eq, Show)
+pub struct SelectedApk {
+    pub release_tag: str
+    pub version_code: u64
+    pub asset_name: str
+    pub download_url: str
+    pub score: i64
+}
+
+priv fn ascii_lower(s: str) -> str {
+    let out = ""
+    for i in 0u64..s.len {
+        let b = s.byte(i)
+        if b >= 65u8 && b <= 90u8 {
+            out.push_byte(b + 32u8)
+        } else if b < 128u8 {
+            out.push_byte(b)
+        } else {
+            out.push("_")
+        }
+    }
+    out
+}
+
+priv fn matches_pattern(haystack: str, pattern: str) -> bool {
+    if pattern.len == 0u64 { return true }
+    let matched = try {
+        let m = regex.Matcher.compile(pattern, regex.CompileOptions {})?
+        m.matches(haystack)
+    } catch {
+        regex.Refused => ascii_lower(haystack).contains(ascii_lower(pattern))
+    }
+    matched
+}
+
+pub const REJECT_SCORE: i64 = -10000
+
+pub fn score_apk(name: str, device: DeviceProfile) -> i64 {
+    let low = ascii_lower(name)
+    if !low.ends_with(".apk") { return REJECT_SCORE }
+
+    let has_arm64 = device.has_abi("arm64-v8a")
+    let has_arm32 = device.has_abi("armeabi-v7a") || device.has_abi("armeabi")
+    let has_x86_64 = device.has_abi("x86_64")
+    let has_x86 = device.has_abi("x86")
+
+    let is_x86_64 = low.contains("x86_64") || low.contains("x86-64") || low.contains("amd64") || low.contains("-x64") || low.contains("_x64") || low.ends_with("x64.apk")
+    let is_x86 = !is_x86_64 && (low.contains("x86") || low.contains("i686") || low.contains("i386"))
+    let is_mips = low.contains("mips")
+    let is_arm64 = low.contains("arm64") || low.contains("aarch64") || low.contains("v8a")
+    let is_arm32 = !is_arm64 && (low.contains("armeabi") || low.contains("v7a") || low.contains("armv7") || low.contains("arm32") || low.ends_with("arm.apk"))
+    let is_universal = low.contains("universal") || low.contains("-all") || low.contains("_all") || low.contains("fat") || low.contains("noarch")
+
+    let score = 0i64
+
+    if is_mips { return REJECT_SCORE }
+    if is_x86_64 {
+        if has_x86_64 { score += 180i64 } else { return REJECT_SCORE }
+    } else if is_x86 {
+        if has_x86 { score += 40i64 } else { return REJECT_SCORE }
+    } else if is_arm64 {
+        if has_arm64 { score += 200i64 } else { return REJECT_SCORE }
+    } else if is_arm32 {
+        if has_arm32 { score += 50i64 } else { return REJECT_SCORE }
+    } else if is_universal {
+        score += 120i64
+    } else {
+        score += 100i64
+    }
+
+    // Build variant preferences
+    if low.contains("foss") || low.contains("fdroid") { score += 30i64 }
+    if low.contains("release") { score += 15i64 }
+    if low.contains("gms") || low.contains("play") || low.contains("google") { score -= 40i64 }
+    if low.contains("debug") || low.contains("unsigned") { score -= 150i64 }
+
+    // Penalize legacy Android version splits and root-only variants (unless filtered)
+    if low.contains("legacy") || low.contains("lollipop") || low.contains("marshmallow") || low.contains("kitkat") {
+        score -= 120i64
+    }
+    if !low.contains("nonroot") && !low.contains("non-root") && (low.contains("-root-") || low.contains("_root_") || low.contains("-root.")) {
+        score -= 40i64
+    }
+
+    // Form factor scoring
+    if low.contains("wear") || low.contains("watch") || low.contains("automotive") {
+        score -= 200i64
+    }
+    if low.contains("androidtv") || low.contains("-tv") || low.contains("_tv") || low.starts_with("tv-") || low.starts_with("tv_") || low.contains("leanback") {
+        if device.is_tv { score += 80i64 } else { score -= 200i64 }
+    }
+
+    score
+}
+
+priv fn pick_best_apk_pass(releases: Vec<ReleaseInfo>, device: DeviceProfile, app: AppEntry, allow_pre: bool) -> Option<SelectedApk> {
+    for i in 0u64..releases.len() {
+        let rel = releases[i]
+        if rel.prerelease && !allow_pre { continue }
+        if app.title_filter.len > 0u64 {
+            if !matches_pattern(rel.title, app.title_filter) && !matches_pattern(rel.tag, app.title_filter) {
+                continue
+            }
+        }
+        let best_score = REJECT_SCORE
+        let best_idx = 0u64
+        let found = false
+        for j in 0u64..rel.assets.len() {
+            let asset = rel.assets[j]
+            if app.filter.len > 0u64 && !matches_pattern(asset.name, app.filter) {
+                continue
+            }
+            let sc = score_apk(asset.name, device)
+            let better = !found || sc > best_score || (sc == best_score && asset.name.len < rel.assets[best_idx].name.len)
+            if sc > REJECT_SCORE && better {
+                best_score = sc
+                best_idx = j
+                found = true
+            }
+        }
+        if found {
+            let chosen = rel.assets[best_idx]
+            return .Some(SelectedApk {
+                release_tag: rel.tag.clone(),
+                version_code: rel.version_code,
+                asset_name: chosen.name.clone(),
+                download_url: chosen.url.clone(),
+                score: best_score,
+            })
+        }
+    }
+    .None
+}
+
+pub fn pick_best_apk(releases: Vec<ReleaseInfo>, device: DeviceProfile, app: AppEntry) -> Option<SelectedApk> {
+    let first = pick_best_apk_pass(releases, device, app, app.prerelease)
+    if first is .Some(_) || app.prerelease { return first }
+    // Fallback to prereleases only if no stable release provides a matching APK (e.g. Audiobookshelf)
+    pick_best_apk_pass(releases, device, app, true)
+}
+
+priv fn extract_numeric_parts(v: str) -> Vec<u64> {
+    let parts = Vec<u64>.new()
+    let cur = 0u64
+    let in_num = false
+    for i in 0u64..v.len {
+        let b = v.byte(i)
+        if b >= 48u8 && b <= 57u8 {
+            cur = cur * 10u64 + (b - 48u8).to_u64()
+            in_num = true
+        } else {
+            if in_num {
+                parts.push(cur)
+                cur = 0u64
+                in_num = false
+            }
+        }
+    }
+    if in_num {
+        parts.push(cur)
+    }
+    parts
+}
+
+/// Returns 1 if a > b, -1 if a < b, 0 if equal.
+pub fn compare_versions(a: str, b: str) -> i32 {
+    if a == b { return 0i32 }
+    let pa = extract_numeric_parts(a)
+    let pb = extract_numeric_parts(b)
+    if pa.len() == 0u64 || pb.len() == 0u64 {
+        return match std.text.cmp(a, b) {
+            .Less => -1i32
+            .Greater => 1i32
+            .Equal => 0i32
+        }
+    }
+    let n = std.num.max<u64>(pa.len(), pb.len())
+    for i in 0u64..n {
+        let va = if i < pa.len() { pa[i] } else { 0u64 }
+        let vb = if i < pb.len() { pb[i] } else { 0u64 }
+        if va > vb { return 1i32 }
+        if va < vb { return -1i32 }
+    }
+    0i32
+}
+
+pub fn is_newer_version(latest: str, installed: str) -> bool {
+    if latest.len == 0u64 { return false }
+    if installed.len == 0u64 { return true }
+    compare_versions(latest, installed) > 0i32
+}
