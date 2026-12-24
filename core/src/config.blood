@@ -1,6 +1,6 @@
 namespace transfuse_core
 
-pub const SCHEMA_URI: str = "https://transfuse.dev/schema/transfuse.schema.json"
+pub const SCHEMA_URI: str = "https://raw.githubusercontent.com/hyperpuncher/transfuse/main/schema.json"
 pub const CONFIG_VERSION: u64 = 1u64
 
 @derive(Eq, Show)

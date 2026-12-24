@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://transfuse.dev/schema/transfuse.schema.json",
+  "$id": "https://raw.githubusercontent.com/hyperpuncher/transfuse/main/schema.json",
   "title": "Transfuse App Pack",
   "description": "Flat list of Android apps tracked by Transfuse with top-level LWW timestamp.",
   "type": "object",
