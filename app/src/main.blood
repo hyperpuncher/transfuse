@@ -73,6 +73,7 @@ pub struct AppModel {
     pub edit_anchor: u32 = 0u32
     pub edit_caret: u32 = 0u32
     pub pull_dp: f32 = 0.0
+    pub pull_armed: bool = false
     pub app_icons: Vec<u32> = Vec.new()
     pub focused_id: ui.Id = ui.NO_KEY
     pub pending_focus_search: bool = false
@@ -245,15 +246,44 @@ priv fn requests_for(inst: AppInstance, dirty: u32) -> u32 {
     if !(inst.model.core.screen is .Apps) || inst.model.selecting { f2 | REQ_BACK } else { f2 }
 }
 
+priv fn is_apps_list_at_top(s: ui.android.Surface<Msg>) -> bool {
+    let shown = s.inner.window.slab.shown
+    let list_id = ui.key("root").child("apps_stack").child("apps_col").child("list")
+    let g_sum = list_id.child("sum")
+    let g_inst = list_id.child("grp_inst")
+    let g_uninst = list_id.child("grp_uninst")
+    let list_y = 0.0
+    let have_list = false
+    let first_y = 0.0
+    let have_first = false
+    for n in 0u64..shown.id.len() {
+        let id = shown.id[n]
+        if id == list_id {
+            list_y = shown.presented[n].y
+            have_list = true
+        } else if !have_first && (id == g_sum || id == g_inst || id == g_uninst) {
+            first_y = shown.presented[n].y
+            have_first = true
+        }
+    }
+    if !have_list || !have_first { return true }
+    first_y >= list_y - 1.0
+}
+
 priv fn handle_pull_to_refresh(mut inst: AppInstance, mods: u32, b: i32) needs { ViewBridge } {
     let phase = (mods >> 16u32) & 7u32
+    if phase == 2u32 {
+        inst.model.pull_armed = is_apps_list_at_top(inst.surface)
+    }
     if phase == 2u32 || phase == 3u32 {
+        if !inst.model.pull_armed { return }
         let dy = b.to_f32() / 16.0
         if dy > 0.0 || inst.model.pull_dp > 0.0 {
             inst.model.pull_dp = std.num.max<f32>(0.0, std.num.min<f32>(72.0, inst.model.pull_dp + dy * 0.55))
             inst.surface.inner.window.invalidate()
         }
     } else if phase == 5u32 {
+        inst.model.pull_armed = false
         if inst.model.pull_dp >= 48.0 {
             inst.model.core.auto_sync_gist()
             inst.model.core.check_all()
@@ -263,9 +293,12 @@ priv fn handle_pull_to_refresh(mut inst: AppInstance, mods: u32, b: i32) needs {
             inst.model.pull_dp = 0.0
             inst.surface.inner.window.invalidate()
         }
-    } else if phase == 6u32 && inst.model.pull_dp > 0.0 {
-        inst.model.pull_dp = 0.0
-        inst.surface.inner.window.invalidate()
+    } else if phase == 6u32 {
+        inst.model.pull_armed = false
+        if inst.model.pull_dp > 0.0 {
+            inst.model.pull_dp = 0.0
+            inst.surface.inner.window.invalidate()
+        }
     }
 }
 

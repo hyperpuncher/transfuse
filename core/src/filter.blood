@@ -68,7 +68,7 @@ priv fn matches_pattern(haystack: str, pattern: str) -> bool {
     if pattern.len == 0u64 { return true }
     let matched = try {
         let m = regex.Matcher.compile(pattern, regex.CompileOptions {})?
-        m.matches(haystack)
+        regex.is_match(m, haystack)
     } catch {
         regex.Refused => ascii_lower(haystack).contains(ascii_lower(pattern))
     }
