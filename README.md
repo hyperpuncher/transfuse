@@ -1,6 +1,19 @@
-# transfuse
+# <img src=".github/logo.svg" width="32" height="32" align="absmiddle" alt="" /> transfuse
 
 lightweight android app updater for git repositories and f-droid
+
+<div>
+	<picture>
+		<source srcset=".github/screenshots/apps-dark.webp" media="(prefers-color-scheme: dark)">
+		<source srcset=".github/screenshots/apps-light.webp" media="(prefers-color-scheme: light)">
+		<img src=".github/screenshots/apps-dark.webp" alt="transfuse apps" width="280">
+	</picture>
+	<picture>
+		<source srcset=".github/screenshots/settings-dark.webp" media="(prefers-color-scheme: dark)">
+		<source srcset=".github/screenshots/settings-light.webp" media="(prefers-color-scheme: light)">
+		<img src=".github/screenshots/settings-dark.webp" alt="transfuse settings" width="280">
+	</picture>
+</div>
 
 ## built with
 
