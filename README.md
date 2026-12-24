@@ -1,4 +1,4 @@
-# <img src=".github/logo.svg" width="32" height="32" align="absmiddle" alt="" /> transfuse
+# transfuse <picture><source srcset=".github/logo-dark.svg" media="(prefers-color-scheme: dark)"><source srcset=".github/logo-light.svg" media="(prefers-color-scheme: light)"><img src=".github/logo-dark.svg" width="32" height="32" align="absmiddle" alt=""></picture>
 
 lightweight android app updater for git repositories and f-droid
 
@@ -22,15 +22,17 @@ lightweight android app updater for git repositories and f-droid
 
 ## install
 
-download `transfuse-arm64-v8a.apk` from [releases](https://github.com/hyperpuncher/transfuse/releases/latest) and sideload it (Android 9+, arm64-v8a).
+download the [latest apk](https://github.com/hyperpuncher/transfuse/releases/latest/download/transfuse-arm64-v8a.apk) and install it
+
+> requires android 9+
 
 ## features
 
-- **providers**: github, gitlab, forgejo / codeberg, f-droid
-- **smart apk filter**: prefers `arm64-v8a` > `universal` > `armeabi-v7a`, rejects `x86`/`x86_64`/`mips`, skips legacy splits and wrong form factors, supports per-app regex overrides
-- **silent auto-updates**: background `JobScheduler` checks using `PackageInstaller` (no root, no shizuku, no notifications)
-- **sync**: flat `transfuse.json` ([schema](schema.json)) with private github gist LWW sync and local json export/import
-- **android tv**: automatic 10-foot dark d-pad UI
+- **sources**: github, gitlab, forgejo / codeberg, and f-droid
+- **automatic apk selection**: picks the right build for your device automatically, with optional per-app filters
+- **silent background updates**: keeps installed apps up to date automatically with no root, no shizuku, and no notifications
+- **device sync**: syncs your app list across devices through a private github gist, or export and import [transfuse.json](schema.json) locally
+- **android tv**: switches to a dark remote-friendly layout on tv
 
 ## build
 
