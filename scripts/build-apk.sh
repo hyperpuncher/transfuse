@@ -24,6 +24,9 @@ AAPT_ARGS=(
     --java "$OUT/gen"
     -o "$OUT/base.apk"
 )
+if [ -n "${VERSION_CODE:-}" ] || [ -n "${VERSION_NAME:-}" ]; then
+    AAPT_ARGS+=(--replace-version)
+fi
 if [ -n "${VERSION_CODE:-}" ]; then
     AAPT_ARGS+=(--version-code "$VERSION_CODE")
 fi
