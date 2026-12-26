@@ -407,7 +407,7 @@ priv fn draw_settings_screen(m: AppModel, mut v: ui.View<Msg>) {
             v.row("bg_row", ui.Box { w: .Fill, align: .Center }) { mut v =>
                 v.col("bg_l", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
                     v.text("l_bg", "auto-update", fg_st)
-                    v.text("l_bgd", "silent background checks, no notifications", lbl_st)
+                    v.text("l_bgd", "silent background checks on wi-fi, no notifications", lbl_st)
                 }
                 let h = m.core.sync.auto_update_hours
                 draw_pill_btn(mut v, p, "bg_btn", if h == 0u64 { "off" } else { "every ${h}h" }, false, false, sz_btn, .CycleInterval)

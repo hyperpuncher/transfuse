@@ -610,7 +610,7 @@ public final class HostBridge {
             }
             ComponentName cn = new ComponentName(activity, UpdateJobService.class);
             JobInfo info = new JobInfo.Builder(JOB_ID, cn)
-                    .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+                    .setRequiredNetworkType(JobInfo.NETWORK_TYPE_UNMETERED)
                     .setPeriodic(hours * 3600L * 1000L)
                     .setPersisted(true)
                     .build();

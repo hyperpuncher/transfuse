@@ -2,6 +2,9 @@ package dev.transfuse.app;
 
 import android.app.job.JobParameters;
 import android.app.job.JobService;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.os.Build;
@@ -38,7 +41,17 @@ public final class UpdateJobService extends JobService {
         return true;
     }
 
+    private boolean isOnUnmeteredNetwork() {
+        ConnectivityManager cm = getSystemService(ConnectivityManager.class);
+        if (cm == null) return false;
+        Network active = cm.getActiveNetwork();
+        if (active == null) return false;
+        NetworkCapabilities caps = cm.getNetworkCapabilities(active);
+        return caps != null && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED);
+    }
+
     private void runSilentUpdates() throws Exception {
+        if (!isOnUnmeteredNetwork()) return;
         String ghToken = "";
         String gistId = "";
         File syncFile = new File(getFilesDir(), "sync.json");
