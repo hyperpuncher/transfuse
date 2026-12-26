@@ -31,7 +31,7 @@ pub fn write_native_editor<Msg>(
     let shown = s.inner.window.slab.shown
     let r = ui.engine.button_text_rect(shown.presented[n], shown.style[n].pad)
     let clip = ui.engine.clip_to(shown.clip[n], r)
-    let size = 80u64 + value.len
+    let size = 96u64 + value.len
     if out.len() < size { return size }
     std.bytes.store_u64_le_slice(mut out, 0u64, id.bits)
     std.bytes.store_u64_le_slice(mut out, 8u64, rev)
@@ -46,6 +46,10 @@ pub fn write_native_editor<Msg>(
     std.bytes.store_u32_le_slice(mut out, 68u64, 0u32)
     std.bytes.store_u32_le_slice(mut out, 72u64, kb_kind)
     std.bytes.store_u32_le_slice(mut out, 76u64, action_kind)
-    for i in 0u64..value.len { out[80u64 + i] = value.byte(i) }
+    std.bytes.store_u32_le_slice(mut out, 80u64, 0x8A8A8Au32)
+    std.bytes.store_u32_le_slice(mut out, 84u64, 0u32)
+    std.bytes.store_u32_le_slice(mut out, 88u64, 0xFF000000u32 | fg_rgb)
+    std.bytes.store_u32_le_slice(mut out, 92u64, 0u32)
+    for i in 0u64..value.len { out[96u64 + i] = value.byte(i) }
     size
 }
