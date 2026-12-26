@@ -130,8 +130,12 @@ priv fn app_sort_rank(s: AppCore, idx: u64) -> u64 {
     if idx >= s.runtime.len() { return 2u64 }
     let rt = s.runtime[idx]
     if rt.installed_version.len == 0u64 { return 2u64 }
-    if rt.status is .UpdateReady { return 0u64 }
-    1u64
+    match rt.status {
+        .UpdateReady => 0u64
+        .Downloading => 0u64
+        .Installing => 0u64
+        _ => 1u64
+    }
 }
 
 pub fn AppCore.sorted_app_indices(s: AppCore) -> Vec<u64> {

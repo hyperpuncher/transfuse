@@ -79,4 +79,10 @@ test "sorted_app_indices puts updates first, then installed, then uninstalled by
     assert ord[1u64] == 3u64
     assert ord[2u64] == 0u64
     assert ord[3u64] == 1u64
+
+    // Stays pinned at top while downloading or installing
+    s.runtime[2u64].status = .Downloading
+    assert s.sorted_app_indices()[0u64] == 2u64
+    s.runtime[2u64].status = .Installing
+    assert s.sorted_app_indices()[0u64] == 2u64
 }
