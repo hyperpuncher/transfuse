@@ -7,7 +7,7 @@ pub struct IconAtlas {
     pub plus_dark: u32 = 0u32
     pub settings_light: u32 = 0u32
     pub refresh_light: u32 = 0u32
-    pub refresh_muted: u32 = 0u32
+    pub refresh_on_primary: u32 = 0u32
     pub arrow_left_light: u32 = 0u32
     pub chevron_subtle: u32 = 0u32
     pub star_subtle: u32 = 0u32
@@ -124,7 +124,7 @@ pub fn upload_icon_atlas(handle: u64, dark: bool, prev: IconAtlas) -> IconAtlas 
         plus_dark: upload_lucide(handle, prev.plus_dark, SVG_PLUS, c_on_prim, 64u64),
         settings_light: upload_lucide(handle, prev.settings_light, SVG_SETTINGS, c_fg, 64u64),
         refresh_light: upload_lucide(handle, prev.refresh_light, SVG_REFRESH, c_fg, 64u64),
-        refresh_muted: upload_lucide(handle, prev.refresh_muted, SVG_REFRESH, c_mut, 64u64),
+        refresh_on_primary: upload_lucide(handle, prev.refresh_on_primary, SVG_REFRESH, c_on_prim, 64u64),
         arrow_left_light: upload_lucide(handle, prev.arrow_left_light, SVG_ARROW_LEFT, c_fg, 64u64),
         chevron_subtle: upload_lucide(handle, prev.chevron_subtle, SVG_CHEVRON_RIGHT, c_sub, 64u64),
         star_subtle: upload_lucide(handle, prev.star_subtle, SVG_STAR, c_sub, 48u64),

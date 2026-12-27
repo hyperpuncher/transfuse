@@ -75,10 +75,7 @@ priv fn draw_apps_screen(m: AppModel, mut v: ui.View<Msg>) {
     let sz_small = 12.5 * m.font_scale
     let sz_tag = 10.5 * m.font_scale
     let total = m.core.pack.apps.len()
-    let updates = 0u64
-    for rt in m.core.runtime {
-        if (rt.status is .UpdateReady) && rt.installed_version.len > 0u64 { updates += 1u64 }
-    }
+    let updates = ready_updates_count(m.core)
     let upd_word = if updates == 1u64 { "update" } else { "updates" }
 
     let sel_count = 0u64
@@ -114,16 +111,7 @@ priv fn draw_apps_screen(m: AppModel, mut v: ui.View<Msg>) {
                 }
             }
 
-            if m.pull_dp > 6.0 && total > 0u64 {
-                let ready = m.pull_dp >= 48.0
-                let alpha = std.num.min<f32>(1.0, (m.pull_dp - 6.0) / 36.0)
-                let ptr_st = v.style(ui.Style { clip_children: true, opacity: alpha })
-                let p_st = v.style(ui.Style { color: .Some(if ready { p.fg } else { p.muted }), font: ui.Font.sized(sz_small, 0u8) })
-                v.row("ptr", ui.Box { w: .Fill, h: .Fixed(m.pull_dp), align: .Center, justify: .Center, gap: 8.0, style: ptr_st }) { mut v =>
-                    draw_icon_tex(mut v, "ptr_ic", 16.0, if ready { m.icons.refresh_light } else { m.icons.refresh_muted })
-                    v.text("ptr_t", if ready { "release to check" } else { "pull to refresh" }, p_st)
-                }
-            }
+
 
             if total == 0u64 {
                 v.col("empty_wrap", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, gap: 16.0, pad: ui.Insets.all(28.0) }) { mut v =>
@@ -156,13 +144,20 @@ priv fn draw_apps_screen(m: AppModel, mut v: ui.View<Msg>) {
 
             let card_st = v.style(ui.Style { bg: .Some(p.surface), radius: 20.0, clip_children: true })
 
-            v.scroll("list", ui.Box { w: .Fill, h: .Fill, gap: 14.0, pad: ui.Insets { left: 16.0, top: 4.0, right: 16.0, bottom: 96.0, specified: true } }) { mut v =>
-                if updates > 0u64 {
-                    let sum_st = v.style(ui.Style { bg: .Some(p.surface), radius: 20.0, clip_children: true, fade_enter: true })
-                    v.row("sum", ui.Box { w: .Fill, align: .Center, pad: ui.Insets.xy(16.0, 12.0), style: sum_st }) { mut v =>
-                        v.text("s_lbl", "${updates} ${upd_word} ready", v.style(ui.Style { color: .Some(p.fg), font: ui.Font.sized(14.0 * m.font_scale, 1u8) }))
-                        draw_spacer(mut v, "sum_sp")
-                        draw_pill_btn(mut v, p, "upd_all", "update all", true, false, sz_small, .UpdateAll)
+            v.scroll("list", ui.Box { w: .Fill, h: .Fill, gap: 0.0, pad: ui.Insets { left: 16.0, top: 4.0, right: 16.0, bottom: 96.0, specified: true } }) { mut v =>
+                if m.sum_open > 0.005 {
+                    let shown_upds = if updates > 0u64 { updates } else { m.sum_last_count }
+                    let shown_word = if shown_upds == 1u64 { "update" } else { "updates" }
+                    let card_h = std.num.max<f32>(64.0, 44.0 + 18.0 * m.font_scale)
+                    let wrap_h = (card_h + 14.0) * m.sum_open
+                    let wrap_st = v.style(ui.Style { clip_children: true, opacity: m.sum_open })
+                    let sum_st = v.style(ui.Style { bg: .Some(p.surface), radius: 20.0, clip_children: true })
+                    v.col("sum_wrap", ui.Box { w: .Fill, h: .Fixed(wrap_h), justify: .End, pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: 14.0 * m.sum_open, specified: true }, style: wrap_st }) { mut v =>
+                        v.row("sum", ui.Box { w: .Fill, h: .Fixed(card_h), align: .Center, pad: ui.Insets.xy(16.0, 12.0), style: sum_st }) { mut v =>
+                            v.text("s_lbl", "${shown_upds} ${shown_word} ready", v.style(ui.Style { color: .Some(p.fg), font: ui.Font.sized(14.0 * m.font_scale, 1u8) }))
+                            draw_spacer(mut v, "sum_sp")
+                            draw_pill_btn(mut v, p, "upd_all", "update all", true, false, sz_small, .UpdateAll)
+                        }
                     }
                 }
 
@@ -174,12 +169,37 @@ priv fn draw_apps_screen(m: AppModel, mut v: ui.View<Msg>) {
                     }
                 }
 
+                if inst_ids.len() > 0u64 && uninst_ids.len() > 0u64 {
+                    v.col("grp_gap", ui.Box { w: .Fill, h: .Fixed(14.0) }) { _ => }
+                }
+
                 if uninst_ids.len() > 0u64 {
                     v.col("grp_uninst", ui.Box { w: .Fill, style: card_st }) { mut v =>
                         for k in 0u64..uninst_ids.len() {
                             draw_app_row(m, p, uninst_ids[k], k + 1u64 == uninst_ids.len(), sz_small, sz_tag, mut v)
                         }
                     }
+                }
+            }
+        }
+
+        // Native Material 3 floating circular Pull-to-Refresh indicator (overlays list, zero layout jump)
+        if m.pull_dp > 2.0 && total > 0u64 {
+            let ready = m.pull_dp >= 56.0
+            let progress = std.num.min<f32>(1.0, m.pull_dp / 56.0)
+            let drop_y = 12.0 + m.pull_dp * 0.85
+            let pill_bg = if ready { p.fg } else { p.surface }
+            let pill_st = v.style(ui.Style {
+                bg: .Some(pill_bg),
+                border: .Some(if ready { p.fg } else { p.border }),
+                border_w: 1.0,
+                radius: 22.0,
+                opacity: progress,
+            })
+            v.col("ptr_wrap", ui.Box { w: .Fill, h: .Fill, align: .Center, pad: ui.Insets { left: 0.0, top: drop_y, right: 0.0, bottom: 0.0, specified: true } }) { mut v =>
+                v.row("ptr_pill", ui.Box { w: .Fixed(44.0), h: .Fixed(44.0), align: .Center, justify: .Center, style: pill_st }) { mut v =>
+                    let ic = if ready { m.icons.refresh_on_primary } else { m.icons.refresh_light }
+                    draw_icon_tex(mut v, "ptr_ic", 20.0, ic)
                 }
             }
         }
