@@ -109,6 +109,10 @@ public final class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         if (bridge != null) {
+            if (HostBridge.getActive() != bridge) {
+                HostBridge.setActive(bridge);
+                HostBridge.nativeBind(bridge);
+            }
             bridge.refreshInstalledVersions();
         }
     }
@@ -116,7 +120,10 @@ public final class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         if (bridge != null) {
-            HostBridge.nativeBind(null);
+            if (HostBridge.getActive() == bridge) {
+                HostBridge.setActive(null);
+                HostBridge.nativeBind(null);
+            }
             bridge.shutdown();
         }
         super.onDestroy();
