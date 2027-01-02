@@ -214,7 +214,7 @@ public final class HostBridge {
             init.put("now_sec", System.currentTimeMillis() / 1000L);
             postJson(EV_INIT_DATA, init);
 
-            refreshInstalledVersions();
+            refreshInstalledVersions(true);
         } catch (Exception e) {
             postToast("init error: " + e.getMessage());
         }
@@ -297,8 +297,9 @@ public final class HostBridge {
                         payload[o++] = (byte) (argb & 0xFF);
                         payload[o++] = (byte) ((argb >>> 24) & 0xFF);
                     }
-                    synchronized (pushedIcons) { pushedIcons.put(i, sig); }
-                    view.postEvent(EV_APP_ICON, payload);
+                    if (view.postEvent(EV_APP_ICON, payload)) {
+                        synchronized (pushedIcons) { pushedIcons.put(i, sig); }
+                    }
                 } catch (Exception ignored) {}
             }
         } catch (Exception ignored) {}
