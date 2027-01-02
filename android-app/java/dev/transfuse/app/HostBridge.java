@@ -31,6 +31,7 @@ import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayDeque;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -76,7 +77,22 @@ public final class HostBridge {
 
     private final MainActivity activity;
     private final BloodView view;
+    private static final class PendingCommit {
+        final File apkFile;
+        final int idx;
+        final String pkgId;
+        final String verName;
+        PendingCommit(File apkFile, int idx, String pkgId, String verName) {
+            this.apkFile = apkFile;
+            this.idx = idx;
+            this.pkgId = pkgId;
+            this.verName = verName;
+        }
+    }
+
     private final ExecutorService io = Executors.newFixedThreadPool(4);
+    private final ArrayDeque<PendingCommit> commitQueue = new ArrayDeque<>();
+    private boolean commitInFlight = false;
     private volatile String cachedGithubToken = "";
 
     public HostBridge(MainActivity activity, BloodView view) {
@@ -85,6 +101,12 @@ public final class HostBridge {
     }
 
     public void shutdown() {
+        synchronized (commitQueue) {
+            while (!commitQueue.isEmpty()) {
+                commitQueue.poll().apkFile.delete();
+            }
+            commitInFlight = false;
+        }
         io.shutdownNow();
     }
 
@@ -325,10 +347,46 @@ public final class HostBridge {
             }
 
             postInstallStatus(idx, "installing", pkgId, verName, "");
-            installApkFile(activity, apkFile, idx, pkgId, verName);
-            apkFile.delete();
+            enqueueCommit(new PendingCommit(apkFile, idx, pkgId, verName));
         } catch (Exception e) {
             postInstallStatus(idx, "error", "", "", e.getMessage() != null ? e.getMessage() : "install error");
+        }
+    }
+
+    private void enqueueCommit(PendingCommit job) {
+        PendingCommit toRun = null;
+        synchronized (commitQueue) {
+            commitQueue.addLast(job);
+            if (!commitInFlight) {
+                commitInFlight = true;
+                toRun = commitQueue.pollFirst();
+            }
+        }
+        if (toRun != null) runCommit(toRun);
+    }
+
+    public void onInstallFinished() {
+        PendingCommit next = null;
+        synchronized (commitQueue) {
+            next = commitQueue.pollFirst();
+            if (next == null) {
+                commitInFlight = false;
+            }
+        }
+        if (next != null) {
+            final PendingCommit job = next;
+            io.execute(() -> runCommit(job));
+        }
+    }
+
+    private void runCommit(PendingCommit job) {
+        try {
+            installApkFile(activity, job.apkFile, job.idx, job.pkgId, job.verName);
+        } catch (Exception e) {
+            postInstallStatus(job.idx, "error", job.pkgId, job.verName, e.getMessage() != null ? e.getMessage() : "install error");
+            onInstallFinished();
+        } finally {
+            job.apkFile.delete();
         }
     }
 

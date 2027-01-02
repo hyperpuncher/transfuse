@@ -86,3 +86,24 @@ test "sorted_app_indices puts updates first, then installed, then uninstalled by
     s.runtime[2u64].status = .Installing
     assert s.sorted_app_indices()[0u64] == 2u64
 }
+
+test "update_all starts parallel downloads for all ready installed apps" {
+    let s = AppCore.new()
+    s.pack.apps.push(AppEntry { repo: "a/one", package_id: "com.a.one" })
+    s.pack.apps.push(AppEntry { repo: "b/two", package_id: "com.b.two" })
+    s.sync_runtime_len()
+    s.runtime[0u64].installed_version = "1.0.0"
+    s.runtime[0u64].latest_download_url = "https://example.com/one.apk"
+    s.runtime[0u64].status = .UpdateReady
+    s.runtime[1u64].installed_version = "1.0.0"
+    s.runtime[1u64].latest_download_url = "https://example.com/two.apk"
+    s.runtime[1u64].status = .UpdateReady
+
+    s.update_all()
+    let acts = s.drain_actions()
+    assert acts.len() == 2u64
+    assert acts[0u64].code == ACT_INSTALL_APK
+    assert acts[1u64].code == ACT_INSTALL_APK
+    assert s.runtime[0u64].status is .Downloading
+    assert s.runtime[1u64].status is .Downloading
+}

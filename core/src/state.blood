@@ -93,9 +93,7 @@ pub struct AppCore {
     pub preview_apk: str = ""
     pub preview_url: str = ""
     pub preview_error: str = ""
-    pub install_queue: Vec<u64> = Vec.new()
-    pub installing_now: bool = false
-    pub pending_install_idx: Option<u64> = .None
+    pub pending_installs: Vec<u64> = Vec.new()
     pub pending_actions: Vec<HostAction> = Vec.new()
 }
 
@@ -364,30 +362,28 @@ pub fn AppCore.check_all(mut s: AppCore) {
     for i in 0u64..s.pack.apps.len() { s.check_app(i) }
 }
 
+priv fn AppCore.take_pending_install(mut s: AppCore, idx: u64) -> bool {
+    let found = false
+    let next = Vec<u64>.new()
+    for p in s.pending_installs {
+        if p == idx { found = true } else { next.push(p) }
+    }
+    if found { s.pending_installs = move next }
+    found
+}
+
 pub fn AppCore.enqueue_install(mut s: AppCore, idx: u64) {
     s.sync_runtime_len()
     if idx >= s.pack.apps.len() { return }
-    for q in s.install_queue {
-        if q == idx { return }
-    }
-    s.install_queue.push(idx)
-    s.pump_install_queue()
-}
-
-pub fn AppCore.pump_install_queue(mut s: AppCore) {
-    if s.installing_now { return }
-    while s.install_queue.len() > 0u64 {
-        let idx = s.install_queue[0u64]
-        s.install_queue = [s.install_queue[i] for i in 1u64..s.install_queue.len()]
-        if idx >= s.pack.apps.len() { continue }
-        s.installing_now = true
-        if s.runtime[idx].latest_download_url.len > 0u64 {
-            s.start_install_now(idx)
-        } else {
-            s.pending_install_idx = .Some(idx)
-            s.check_app(idx)
+    if (s.runtime[idx].status is .Downloading) || (s.runtime[idx].status is .Installing) { return }
+    if s.runtime[idx].latest_download_url.len > 0u64 {
+        s.start_install_now(idx)
+    } else {
+        for p in s.pending_installs {
+            if p == idx { return }
         }
-        return
+        s.pending_installs.push(idx)
+        s.check_app(idx)
     }
 }
 
@@ -404,11 +400,7 @@ pub fn AppCore.install_app(mut s: AppCore, idx: u64) { s.enqueue_install(idx) }
 
 priv fn AppCore.start_install_now(mut s: AppCore, idx: u64) {
     s.sync_runtime_len()
-    if idx >= s.pack.apps.len() || s.runtime[idx].latest_download_url.len == 0u64 {
-        s.installing_now = false
-        s.pump_install_queue()
-        return
-    }
+    if idx >= s.pack.apps.len() || s.runtime[idx].latest_download_url.len == 0u64 { return }
     s.runtime[idx].status = .Downloading
     s.runtime[idx].progress = 0u64
     s.runtime[idx].error = ""
@@ -507,11 +499,7 @@ priv fn AppCore.on_release_result(mut s: AppCore, payload: str) -> bool {
     if !j_bool(c, "ok", false) {
         s.runtime[idx].status = .Error
         s.runtime[idx].error = j_str(c, "error", "fetch failed")
-        if s.pending_install_idx is .Some(pidx) && pidx == idx {
-            s.pending_install_idx = .None
-            s.installing_now = false
-            s.pump_install_queue()
-        }
+        let _ = s.take_pending_install(idx)
         return true
     }
     let .Some(parsed) = parse_repo(s.pack.apps[idx].repo) else { return true }
@@ -533,14 +521,8 @@ priv fn AppCore.on_release_result(mut s: AppCore, payload: str) -> bool {
             s.runtime[idx].error = "no matching apk"
         }
     }
-    if s.pending_install_idx is .Some(pidx) && pidx == idx {
-        s.pending_install_idx = .None
-        if s.runtime[idx].latest_download_url.len > 0u64 {
-            s.start_install_now(idx)
-        } else {
-            s.installing_now = false
-            s.pump_install_queue()
-        }
+    if s.take_pending_install(idx) && s.runtime[idx].latest_download_url.len > 0u64 {
+        s.start_install_now(idx)
     }
     true
 }
@@ -623,13 +605,9 @@ priv fn AppCore.on_install_status(mut s: AppCore, payload: str) -> bool {
         s.runtime[idx].status = .UpToDate
         s.runtime[idx].error = ""
         s.emit(ACT_REFRESH_INSTALLED, "")
-        s.installing_now = false
-        s.pump_install_queue()
     } else {
         s.runtime[idx].status = .Error
         s.runtime[idx].error = j_str(c, "error", "install failed")
-        s.installing_now = false
-        s.pump_install_queue()
     }
     true
 }

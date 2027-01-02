@@ -35,6 +35,7 @@ public final class InstallReceiver extends BroadcastReceiver {
             String raw = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE);
             bridge.postInstallStatus(index, "error", pkg != null ? pkg : "", "", friendlyError(status, raw));
         }
+        bridge.onInstallFinished();
     }
 
     private static String friendlyError(int status, String raw) {
