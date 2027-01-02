@@ -68,6 +68,7 @@ priv fn zero_segment() -> motion.Segment { motion.segment(motion.SWIFT.enter, 0.
 pub struct AppModel {
     pub core: transfuse_core.AppCore = transfuse_core.AppCore.new()
     pub edges: ui.android.Insets = ui.android.Insets.zero()
+    pub viewport_w: f32 = 360.0
     pub font_scale: f32 = 1.0
     pub initialized: bool = false
     pub icons: IconAtlas = IconAtlas {}
@@ -389,6 +390,10 @@ pub fn android_event(
             flush_actions(mut inst.model)
         }
         inst.surface.inner.window.prefer(if reduce_motion { .Instant } else { .Full })
+
+        if kind == ui.engine.EV_RESIZE && a > 0i32 {
+            inst.model.viewport_w = a.to_f32() / 16.0
+        }
 
         if kind == EV_EDGES {
             if decode_combined_edges(text) is .Some(e) {

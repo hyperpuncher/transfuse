@@ -59,7 +59,8 @@ priv fn draw_app_row(m: AppModel, p: Palette, i: u64, is_last: bool, sz_small: f
             }
         }
         if rt.status is .Downloading {
-            let pct_w = (rt.progress.to_f32() / 100.0) * 320.0
+            let bar_w = std.num.max<f32>(0.0, m.viewport_w - m.edges.left - m.edges.right - 32.0)
+            let pct_w = (rt.progress.to_f32() / 100.0) * bar_w
             v.row("pbar", ui.Box { w: .Fill, h: .Fixed(2.0), style: v.style(ui.Style { bg: .Some(p.border) }) }) { mut v =>
                 v.rect("pfill", ui.Box { w: .Fixed(pct_w), h: .Fixed(2.0), style: v.style(ui.Style { bg: .Some(p.fg) }) })
             }
