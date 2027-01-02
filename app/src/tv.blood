@@ -32,10 +32,7 @@ pub fn draw_tv_apps_screen(m: AppModel, mut v: ui.View<Msg>) {
     let sz_tag = 10.5 * m.font_scale
     let order = m.core.sorted_app_indices()
     let total = order.len()
-    let updates = 0u64
-    for rt in m.core.runtime {
-        if (rt.status is .UpdateReady) && rt.installed_version.len > 0u64 { updates += 1u64 }
-    }
+    let updates = ready_updates_count(m.core)
     let upd_word = if updates == 1u64 { "update" } else { "updates" }
 
     // Official Android TV overscan margins: 58dp horizontal, 28dp vertical
