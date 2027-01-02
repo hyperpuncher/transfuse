@@ -17,7 +17,7 @@ pub struct Palette {
 pub fn palette_of(dark: bool) -> Palette {
     if dark {
         Palette {
-            bg: ui.Color.from_rgb(0x0B0B0Du32, 1.0),
+            bg: ui.Color.from_rgb(0x000000u32, 1.0),
             surface: ui.Color.from_rgb(0x161619u32, 1.0),
             surface2: ui.Color.from_rgb(0x232328u32, 1.0),
             border: ui.Color.from_rgb(0x28282Eu32, 1.0),
