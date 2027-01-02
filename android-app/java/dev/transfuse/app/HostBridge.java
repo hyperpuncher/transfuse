@@ -32,7 +32,9 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayDeque;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -92,8 +94,10 @@ public final class HostBridge {
 
     private final ExecutorService io = Executors.newFixedThreadPool(4);
     private final ArrayDeque<PendingCommit> commitQueue = new ArrayDeque<>();
+    private final Map<Integer, String> pushedIcons = new HashMap<>();
     private boolean commitInFlight = false;
     private volatile String cachedGithubToken = "";
+    private volatile String cachedPackJson = "";
 
     public HostBridge(MainActivity activity, BloodView view) {
         this.activity = activity;
@@ -118,6 +122,7 @@ public final class HostBridge {
                 io.execute(this::handleInit);
                 break;
             case ACT_SAVE_PACK:
+                cachedPackJson = payload;
                 io.execute(() -> writeFile("pack.json", payload));
                 break;
             case ACT_SAVE_SYNC:
@@ -162,7 +167,7 @@ public final class HostBridge {
                 activity.runOnUiThread(() -> view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS));
                 break;
             case ACT_REFRESH_INSTALLED:
-                refreshInstalledVersions();
+                refreshInstalledVersions("force".equals(payload));
                 break;
             case ACT_LAUNCH_APP:
                 activity.runOnUiThread(() -> {
@@ -190,6 +195,7 @@ public final class HostBridge {
         try {
             activity.runOnUiThread(() -> activity.syncSystemTheme());
             String packJson = readFile("pack.json");
+            cachedPackJson = packJson;
             String syncJson = readFile("sync.json");
             updateCachedToken(syncJson);
 
@@ -215,33 +221,57 @@ public final class HostBridge {
     }
 
     public void refreshInstalledVersions() {
+        refreshInstalledVersions(false);
+    }
+
+    public void refreshInstalledVersions(boolean forceIcons) {
         io.execute(() -> {
             try {
                 PackageManager pm = activity.getPackageManager();
                 List<PackageInfo> list = pm.getInstalledPackages(0);
                 JSONObject map = new JSONObject();
+                Map<String, Long> updateTimes = new HashMap<>();
                 for (PackageInfo pi : list) {
                     if (pi.packageName != null && pi.versionName != null) {
                         map.put(pi.packageName, pi.versionName);
+                        updateTimes.put(pi.packageName, pi.lastUpdateTime);
                     }
                 }
+                map.put("__now_sec", System.currentTimeMillis() / 1000L);
                 postJson(EV_INSTALLED_VERSIONS, map);
-                pushInstalledIcons(pm);
+                pushInstalledIcons(pm, updateTimes, forceIcons);
             } catch (Exception ignored) {}
         });
     }
 
-    private void pushInstalledIcons(PackageManager pm) {
+    private void pushInstalledIcons(PackageManager pm, Map<String, Long> updateTimes, boolean forceIcons) {
         try {
-            String packJson = readFile("pack.json");
+            String packJson = cachedPackJson;
+            if (packJson.isEmpty()) packJson = readFile("pack.json");
             if (packJson.isEmpty()) return;
             JSONObject pack = new JSONObject(packJson);
             JSONArray apps = pack.optJSONArray("apps");
             if (apps == null) return;
+            synchronized (pushedIcons) {
+                if (forceIcons) pushedIcons.clear();
+                pushedIcons.entrySet().removeIf(e -> e.getKey() >= apps.length());
+            }
             final int dim = 96;
             for (int i = 0; i < apps.length(); i++) {
                 String pkg = apps.getJSONObject(i).optString("package_id", "");
-                if (pkg.isEmpty()) continue;
+                if (pkg.isEmpty()) {
+                    synchronized (pushedIcons) { pushedIcons.remove(i); }
+                    continue;
+                }
+                Long ut = updateTimes.get(pkg);
+                if (ut == null) {
+                    synchronized (pushedIcons) { pushedIcons.remove(i); }
+                    continue;
+                }
+                String sig = pkg + ":" + ut;
+                synchronized (pushedIcons) {
+                    if (sig.equals(pushedIcons.get(i))) continue;
+                }
                 try {
                     Drawable dr = pm.getApplicationIcon(pkg);
                     Bitmap bmp = Bitmap.createBitmap(dim, dim, Bitmap.Config.ARGB_8888);
@@ -267,6 +297,7 @@ public final class HostBridge {
                         payload[o++] = (byte) (argb & 0xFF);
                         payload[o++] = (byte) ((argb >>> 24) & 0xFF);
                     }
+                    synchronized (pushedIcons) { pushedIcons.put(i, sig); }
                     view.postEvent(EV_APP_ICON, payload);
                 } catch (Exception ignored) {}
             }
@@ -759,7 +790,7 @@ public final class HostBridge {
         }
     }
 
-    private void writeFile(String name, String content) {
+    private synchronized void writeFile(String name, String content) {
         File tmp = new File(activity.getFilesDir(), name + ".tmp");
         File dst = new File(activity.getFilesDir(), name);
         try (OutputStream os = new FileOutputStream(tmp)) {

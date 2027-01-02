@@ -190,7 +190,7 @@ priv fn AppCore.replace_pack(mut s: AppCore, move p: PackConfig) {
     s.runtime.clear()
     s.sync_runtime_len()
     s.emit(ACT_SAVE_PACK, encode_pack(s.pack))
-    s.emit(ACT_REFRESH_INSTALLED, "")
+    s.emit(ACT_REFRESH_INSTALLED, "force")
     s.check_all()
 }
 
@@ -481,6 +481,8 @@ priv fn AppCore.on_installed_versions(mut s: AppCore, payload: str) -> bool {
     s.sync_runtime_len()
     let raw = std.bytes.of_str(payload)
     let c = std.json.Cursor.new(raw.view_of())
+    let ts = j_u64(c, "__now_sec", 0u64)
+    if ts > s.now_sec { s.now_sec = ts }
     for i in 0u64..s.pack.apps.len() {
         let pkg = s.pack.apps[i].package_id
         if pkg.len > 0u64 {

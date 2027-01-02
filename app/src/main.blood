@@ -89,6 +89,9 @@ pub struct AppModel {
     pub sum_open: f32 = 0.0
     pub sum_last_count: u64 = 0u64
     pub app_icons: Vec<u32> = Vec.new()
+    pub pending_free_icons: Vec<u32> = Vec.new()
+    pub base_epoch_sec: u64 = 0u64
+    pub base_mono_ns: u64 = 0u64
     pub focused_id: ui.Id = ui.NO_KEY
     pub pending_focus_search: bool = false
     pub dark: bool = true
@@ -219,7 +222,19 @@ priv fn on_msg(mut m: AppModel, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cm
         .TogglePrerelease => { m.core.form_prerelease = !m.core.form_prerelease }
         .SaveApp => { let _ = m.core.save_form() }
         .SaveAndInstall => m.core.save_and_install()
-        .DeleteApp => m.core.delete_editing()
+        .DeleteApp => {
+            if m.core.editing_index is .Some(idx) {
+                if idx < m.app_icons.len() {
+                    let tid = m.app_icons[idx]
+                    if tid > 0u32 { m.pending_free_icons.push(tid) }
+                    m.app_icons = [m.app_icons[i] for i in 0u64..m.app_icons.len() if i != idx]
+                }
+                if idx < m.selected.len() {
+                    m.selected = [m.selected[i] for i in 0u64..m.selected.len() if i != idx]
+                }
+            }
+            m.core.delete_editing()
+        }
         .ExportPack => m.core.trigger_export()
         .ImportPack => m.core.trigger_import()
         .SyncGist => {
@@ -258,6 +273,15 @@ pub fn ready_updates_count(c: transfuse_core.AppCore) -> u64 {
         if (rt.status is .UpdateReady) && rt.installed_version.len > 0u64 { n += 1u64 }
     }
     n
+}
+
+priv fn free_icon_textures(handle: u64, mut tids: Vec<u32>) needs { ui.WindowHost } {
+    if tids.len() == 0u64 { return }
+    let empty: Vec<u8> = Vec.new()
+    for tid in tids {
+        if tid > 0u32 { let _ = ui.WindowHost.image(handle, tid.to_u64(), empty.view_of(), 0u64, 0u64) }
+    }
+    tids.clear()
 }
 
 priv fn elapsed_sec(now_ns: u64, start_ns: u64) -> f32 {
@@ -411,6 +435,11 @@ pub fn android_event(
             return requests_for(inst, 0u32)
         }
 
+        if inst.model.base_epoch_sec > 0u64 && now_ns > inst.model.base_mono_ns {
+            let live_sec = inst.model.base_epoch_sec + (now_ns - inst.model.base_mono_ns) / 1_000_000_000u64
+            if live_sec > inst.model.core.now_sec { inst.model.core.now_sec = live_sec }
+        }
+
         if kind == EV_EXTERNAL {
             if a == EV_APP_ICON && text.len() == 4u64 + 96u64 * 96u64 * 4u64 {
                 let idx = std.bytes.load_u32_le(text, 0u64).to_u64()
@@ -453,14 +482,14 @@ pub fn android_event(
             let prev_len = inst.model.core.pack.apps.len()
             let prev_ts = inst.model.core.pack.updated_at
             if inst.model.core.handle_external(a, std.text.from_utf8_lossy(text)) {
+                if (a == transfuse_core.EV_INIT_DATA || a == transfuse_core.EV_INSTALLED_VERSIONS) && inst.model.core.now_sec > 0u64 {
+                    inst.model.base_epoch_sec = inst.model.core.now_sec
+                    inst.model.base_mono_ns = now_ns
+                }
                 if (a == transfuse_core.EV_IMPORT_RESULT || a == transfuse_core.EV_GIST_RESULT)
                     && (inst.model.core.pack.apps.len() != prev_len || inst.model.core.pack.updated_at != prev_ts)
                 {
-                    let empty: Vec<u8> = Vec.new()
-                    for tid in inst.model.app_icons {
-                        if tid > 0u32 { let _ = ui.WindowHost.image(handle, tid.to_u64(), empty.view_of(), 0u64, 0u64) }
-                    }
-                    inst.model.app_icons.clear()
+                    free_icon_textures(handle, mut inst.model.app_icons)
                 }
                 let _ = sync_sum_target(mut inst.model, now_ns, reduce_motion)
                 flush_actions(mut inst.model)
@@ -552,6 +581,7 @@ pub fn android_event(
         let ev = ui.engine.HostEvent { kind, mods, a: route_a, b: route_b, t_ns: now_ns }
         let prev_focus = inst.surface.inner.window.focused()
         ui.android.route_with(mut inst.surface.inner.window, mut inst.model, ev, draw_app, on_msg)
+        free_icon_textures(handle, mut inst.model.pending_free_icons)
         flush_actions(mut inst.model)
         let cur_focus = inst.surface.inner.window.focused()
         if cur_focus != prev_focus {
