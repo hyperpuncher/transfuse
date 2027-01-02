@@ -148,7 +148,7 @@ priv fn draw_apps_screen(m: AppModel, mut v: ui.View<Msg>) {
             }
 
             let hp = content_hpad(m)
-            v.scroll("list", ui.Box { w: .Fill, h: .Fill, gap: 0.0, pad: ui.Insets { left: hp, top: 4.0, right: hp, bottom: 96.0, specified: true } }) { mut v =>
+            v.scroll("list", ui.Box { w: .Fill, h: .Fill, gap: 0.0, pad: ui.Insets { left: hp, top: 4.0, right: hp, bottom: 96.0 + m.edges.bottom, specified: true } }) { mut v =>
                 if m.sum_open > 0.005 {
                     let shown_upds = if updates > 0u64 { updates } else { m.sum_last_count }
                     let shown_word = if shown_upds == 1u64 { "update" } else { "updates" }
@@ -212,7 +212,7 @@ priv fn draw_apps_screen(m: AppModel, mut v: ui.View<Msg>) {
 
         // Material 3 bottom-right FAB
         if total > 0u64 && !m.selecting {
-            v.col("fab_wrap", ui.Box { w: .Fill, h: .Fill, align: .End, justify: .End, pad: ui.Insets.all(20.0) }) { mut v =>
+            v.col("fab_wrap", ui.Box { w: .Fill, h: .Fill, align: .End, justify: .End, pad: ui.Insets { left: 20.0, top: 20.0, right: 20.0, bottom: 20.0 + m.edges.bottom, specified: true } }) { mut v =>
                 draw_fab(mut v, p, "fab_add", m.icons.plus_dark, .OpenAddSearch)
             }
         }
@@ -243,7 +243,7 @@ priv fn draw_add_search_screen(m: AppModel, mut v: ui.View<Msg>) {
     let q = std.text.trim(m.core.search_query)
     let is_direct = q.contains("/") || q.contains(":")
 
-    v.scroll("results", ui.Box { w: .Fill, h: .Fill, gap: 12.0, pad: ui.Insets.xy(hp, 4.0) }) { mut v =>
+    v.scroll("results", ui.Box { w: .Fill, h: .Fill, gap: 12.0, pad: ui.Insets { left: hp, top: 4.0, right: hp, bottom: 24.0 + m.edges.bottom, specified: true } }) { mut v =>
         if is_direct {
             let dir_st = v.style(ui.Style { bg: .Some(p.surface), pressed_bg: .Some(p.fg.with_alpha(0.08)), radius: 20.0, clip_children: true })
             v.row("direct", ui.Box { w: .Fill, align: .Center, gap: 12.0, pad: ui.Insets.xy(16.0, 14.0), style: dir_st }) { mut v =>
@@ -318,7 +318,7 @@ priv fn draw_edit_screen(m: AppModel, mut v: ui.View<Msg>) {
     }
 
     let hp = content_hpad(m)
-    v.scroll("form", ui.Box { w: .Fill, h: .Fill, gap: 14.0, pad: ui.Insets { left: hp, top: 4.0, right: hp, bottom: 24.0, specified: true } }) { mut v =>
+    v.scroll("form", ui.Box { w: .Fill, h: .Fill, gap: 14.0, pad: ui.Insets { left: hp, top: 4.0, right: hp, bottom: 24.0 + m.edges.bottom, specified: true } }) { mut v =>
         if m.core.editing_index is .None {
             v.col("mbox", ui.Box { w: .Fill, gap: 6.0, style: card_st }) { mut v =>
                 let dot_col = if m.core.preview_busy { p.warn } else if m.core.preview_apk.len > 0u64 { p.ok } else if m.core.preview_error.len > 0u64 { p.err } else { p.subtle }
@@ -387,7 +387,7 @@ priv fn draw_settings_screen(m: AppModel, mut v: ui.View<Msg>) {
     draw_sub_topbar(mut v, m, "settings", .SaveSettings) { mut _v => }
 
     let hp = content_hpad(m)
-    v.scroll("settings", ui.Box { w: .Fill, h: .Fill, gap: 14.0, pad: ui.Insets { left: hp, top: 4.0, right: hp, bottom: 24.0, specified: true } }) { mut v =>
+    v.scroll("settings", ui.Box { w: .Fill, h: .Fill, gap: 14.0, pad: ui.Insets { left: hp, top: 4.0, right: hp, bottom: 24.0 + m.edges.bottom, specified: true } }) { mut v =>
         v.col("c_bk", ui.Box { w: .Fill, gap: 12.0, style: card_st }) { mut v =>
             v.text("sec_bk", "PACK BACKUP", sec_st)
             v.row("bk_row", ui.Box { w: .Fill, gap: 10.0 }) { mut v =>
@@ -455,7 +455,7 @@ pub fn draw_app(m: AppModel, mut v: ui.View<Msg>) {
             left: if sub_tv { 58.0 } else { m.edges.left },
             top: if sub_tv { 28.0 } else { m.edges.top },
             right: if sub_tv { 58.0 } else { m.edges.right },
-            bottom: if sub_tv { 28.0 } else { m.edges.bottom },
+            bottom: if sub_tv { 28.0 } else { 0.0 },
             specified: true,
         },
     })
