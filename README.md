@@ -36,7 +36,7 @@ download the [latest apk](https://github.com/hyperpuncher/transfuse/releases/lat
 
 ## build
 
-requires `blood 0.0.24`, android sdk, android ndk, and jdk 21+:
+requires `blood 0.0.30`, android sdk, android ndk, and jdk 21+:
 
 ```sh
 blood test core
