@@ -22,8 +22,8 @@ pub fn palette_of(dark: bool) -> Palette {
             surface2: ui.Color.from_rgb(0x232328u32, 1.0),
             border: ui.Color.from_rgb(0x28282Eu32, 1.0),
             fg: ui.Color.from_rgb(0xF5F5F7u32, 1.0),
-            muted: ui.Color.from_rgb(0x9898A0u32, 1.0),
-            subtle: ui.Color.from_rgb(0x63636Cu32, 1.0),
+            muted: ui.Color.from_rgb(0xA1A1AAu32, 1.0),
+            subtle: ui.Color.from_rgb(0x7C7C88u32, 1.0),
             ok: ui.Color.from_rgb(0x4ADE80u32, 1.0),
             warn: ui.Color.from_rgb(0xFBBF24u32, 1.0),
             err: ui.Color.from_rgb(0xF87171u32, 1.0),
@@ -46,12 +46,6 @@ pub fn palette_of(dark: bool) -> Palette {
 
 pub fn draw_hairline(mut v: ui.View<Msg>, p: Palette, key: str) {
     v.rect(key, ui.Box { w: .Fill, h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(p.border) }) })
-}
-
-pub fn draw_inset_hairline(mut v: ui.View<Msg>, p: Palette, key: str, left_dp: f32) {
-    v.row(key, ui.Box { w: .Fill, pad: ui.Insets { left: left_dp, top: 0.0, right: 16.0, bottom: 0.0, specified: true } }) { mut v =>
-        v.rect("l", ui.Box { w: .Fill, h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(p.border) }) })
-    }
 }
 
 pub fn draw_spacer(mut v: ui.View<Msg>, key: str) {
@@ -94,21 +88,20 @@ pub fn draw_full_btn(mut v: ui.View<Msg>, p: Palette, key: str, label: str, prim
     }
 }
 
-/// Material 3 circular icon button (standard borderless ghost, tonal, or filled primary).
+/// Material 3 circular icon button (48x48dp touch target).
 pub fn draw_icon_btn(mut v: ui.View<Msg>, p: Palette, key: str, primary: bool, ghost: bool, tex: u32, sz: f32, msg: Msg) {
     let bg = if primary { p.fg } else if ghost { ui.Color.clear() } else { p.surface2 }
     let box_st = v.style(ui.Style {
         bg: .Some(bg),
         pressed_bg: .Some(btn_pressed(p, primary)),
-        radius: 22.0,
+        radius: 24.0,
     })
-    v.row(key, ui.Box { w: .Fixed(44.0), h: .Fixed(44.0), align: .Center, justify: .Center, style: box_st }) { mut v =>
+    v.row(key, ui.Box { w: .Fixed(48.0), h: .Fixed(48.0), align: .Center, justify: .Center, style: box_st }) { mut v =>
         v.on_click(msg.clone())
         draw_icon_tex(mut v, "ic", sz, tex)
     }
 }
 
-/// Material 3 Floating Action Button (56x56dp, 16dp corner radius).
 /// Material 3 Switch (52x32dp track with circular thumb).
 pub fn draw_switch(mut v: ui.View<Msg>, p: Palette, key: str, on: bool, msg: Msg) {
     let track_st = v.style(ui.Style {
@@ -134,6 +127,7 @@ pub fn draw_switch(mut v: ui.View<Msg>, p: Palette, key: str, on: bool, msg: Msg
     }
 }
 
+/// Material 3 Floating Action Button (56x56dp, 16dp corner radius).
 pub fn draw_fab(mut v: ui.View<Msg>, p: Palette, key: str, tex: u32, msg: Msg) {
     let fab_st = v.style(ui.Style {
         bg: .Some(p.fg),
@@ -174,6 +168,7 @@ pub fn draw_sub_topbar(mut v: ui.View<Msg>, m: AppModel, title: str, back_msg: M
     }
 }
 
+/// Material 3 Filter Chip (8dp corner radius, outlined when unselected).
 pub fn draw_chip(mut v: ui.View<Msg>, p: Palette, key: str, label: str, active: bool, sz: f32, src_key: str) {
     let st = v.style(ui.Style {
         bg: .Some(if active { p.fg } else { p.surface }),
@@ -181,8 +176,8 @@ pub fn draw_chip(mut v: ui.View<Msg>, p: Palette, key: str, label: str, active: 
         border: .Some(p.border),
         border_w: if active { 0.0 } else { 1.0 },
         color: .Some(if active { p.bg } else { p.muted }),
-        radius: 18.0,
-        pad: ui.Insets.xy(16.0, 8.0),
+        radius: 8.0,
+        pad: ui.Insets.xy(16.0, 9.0),
         font: ui.Font.sized(sz, 1u8),
     })
     v.button_styled(key, label, st, .SetSearchSource(src_key.clone()))

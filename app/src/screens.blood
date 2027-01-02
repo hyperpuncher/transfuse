@@ -1,25 +1,33 @@
 namespace transfuse_app
 
-priv fn draw_app_row(m: AppModel, p: Palette, i: u64, is_last: bool, sz_small: f32, sz_tag: f32, mut v: ui.View<Msg>) {
+priv fn content_hpad(m: AppModel) -> f32 {
+    let avail = std.num.max<f32>(0.0, m.viewport_w - m.edges.left - m.edges.right)
+    std.num.max<f32>(16.0, (avail - 680.0) * 0.5)
+}
+
+priv fn segmented_radii(is_first: bool, is_last: bool) -> ui.CornerRadii {
+    let top = if is_first { 20.0 } else { 4.0 }
+    let bot = if is_last { 20.0 } else { 4.0 }
+    ui.CornerRadii.new(top, top, bot, bot)
+}
+
+priv fn draw_app_row(m: AppModel, p: Palette, i: u64, is_first: bool, is_last: bool, sz_small: f32, sz_tag: f32, mut v: ui.View<Msg>) {
     let app = m.core.pack.apps[i]
     let rt = if i < m.core.runtime.len() { m.core.runtime[i].clone() } else { transfuse_core.AppRuntime {} }
     let is_sel = m.selecting && i < m.selected.len() && m.selected[i]
-    let row_bg = if is_sel { v.style(ui.Style { bg: .Some(p.surface2), clip_children: true }) } else { v.style(ui.Style { clip_children: true }) }
+    let row_st = v.style(ui.Style {
+        bg: .Some(if is_sel { p.surface2 } else { p.surface }),
+        radii: .Some(segmented_radii(is_first, is_last)),
+        clip_children: true,
+    })
 
     let inner_st = v.style(ui.Style { pressed_bg: .Some(p.fg.with_alpha(0.08)) })
-    v.col("row_${i}", ui.Box { w: .Fill, style: row_bg }) { mut v =>
+    v.col("row_${i}", ui.Box { w: .Fill, style: row_st }) { mut v =>
         v.row("inner", ui.Box { w: .Fill, h: .Fixed(72.0), align: .Center, gap: 14.0, pad: ui.Insets.xy(16.0, 0.0), style: inner_st }) { mut v =>
             v.on_click(if m.selecting { Msg.ToggleSelect(i) } else { Msg.EditApp(i) })
             draw_app_icon(mut v, m, i, 42.0, 36.0)
             v.col("meta", ui.Box { w: .Fill, gap: 3.0 }) { mut v =>
-                v.row("nline", ui.Box { w: .Hug, align: .Center, gap: 8.0 }) { mut v =>
-                    v.text("name", transfuse_core.display_name(app), v.style(ui.Style { color: .Some(p.fg), font: ui.Font.sized(16.0 * m.font_scale, 1u8) }))
-                    let tag_st = v.style(ui.Style {
-                        bg: .Some(p.bg), radius: 6.0,
-                        pad: ui.Insets.xy(6.0, 1.5), color: .Some(p.muted), font: ui.Font.sized(sz_tag, 4u8),
-                    })
-                    v.text("src", source_badge_for(app.repo), tag_st)
-                }
+                v.text("name", transfuse_core.display_name(app), v.style(ui.Style { color: .Some(p.fg), font: ui.Font.sized(16.0 * m.font_scale, 1u8) }))
                 let show_dot = match rt.status {
                     .Idle => false
                     .UpToDate => false
@@ -36,6 +44,8 @@ priv fn draw_app_row(m: AppModel, p: Palette, i: u64, is_last: bool, sz_small: f
                         v.rect("dot", ui.Box { w: .Fixed(6.0), h: .Fixed(6.0), style: v.style(ui.Style { bg: .Some(dot_col), radius: 3.0 }) })
                     }
                     v.text("sub", status_subtitle(rt), v.style(ui.Style { color: .Some(p.muted), font: ui.Font.sized(sz_small, 0u8) }))
+                    v.text("sep", "·", v.style(ui.Style { color: .Some(p.subtle), font: ui.Font.sized(sz_small, 0u8) }))
+                    v.text("src", source_badge_for(app.repo), v.style(ui.Style { color: .Some(p.subtle), font: ui.Font.sized(sz_tag, 4u8) }))
                 }
             }
             if m.selecting {
@@ -45,27 +55,21 @@ priv fn draw_app_row(m: AppModel, p: Palette, i: u64, is_last: bool, sz_small: f
                     border_w: 1.5,
                     radius: 11.0,
                 })
-                v.row("chk_slot", ui.Box { w: .Fixed(44.0), h: .Fixed(44.0), align: .Center, justify: .Center }) { mut v =>
+                v.row("chk_slot", ui.Box { w: .Fixed(48.0), h: .Fixed(48.0), align: .Center, justify: .Center }) { mut v =>
                     v.row("chk", ui.Box { w: .Fixed(22.0), h: .Fixed(22.0), align: .Center, justify: .Center, style: chk_st }) { mut v =>
                         if is_sel { draw_icon_tex(mut v, "chk_ic", 14.0, m.icons.check_on_primary) }
                     }
                 }
-            } else {
-                if needs_install(rt) {
-                    draw_icon_btn(mut v, p, "act", false, false, m.icons.download_fg, 19.0, .InstallOne(i))
-                } else {
-                    draw_icon_btn(mut v, p, "act", false, true, m.icons.chevron_subtle, 18.0, .EditApp(i))
-                }
+            } else if needs_install(rt) {
+                draw_icon_btn(mut v, p, "act", false, false, m.icons.download_fg, 19.0, .InstallOne(i))
             }
         }
         if rt.status is .Downloading {
-            let bar_w = std.num.max<f32>(0.0, m.viewport_w - m.edges.left - m.edges.right - 32.0)
+            let bar_w = std.num.max<f32>(0.0, m.viewport_w - m.edges.left - m.edges.right - content_hpad(m) * 2.0)
             let pct_w = (rt.progress.to_f32() / 100.0) * bar_w
             v.row("pbar", ui.Box { w: .Fill, h: .Fixed(2.0), style: v.style(ui.Style { bg: .Some(p.border) }) }) { mut v =>
                 v.rect("pfill", ui.Box { w: .Fixed(pct_w), h: .Fixed(2.0), style: v.style(ui.Style { bg: .Some(p.fg) }) })
             }
-        } else if !is_last {
-            draw_inset_hairline(mut v, p, "hl", 72.0)
         }
     }
 }
@@ -73,8 +77,8 @@ priv fn draw_app_row(m: AppModel, p: Palette, i: u64, is_last: bool, sz_small: f
 priv fn draw_apps_screen(m: AppModel, mut v: ui.View<Msg>) {
     let p = palette_of(m.dark)
     let sz_body = 15.0 * m.font_scale
-    let sz_small = 12.5 * m.font_scale
-    let sz_tag = 10.5 * m.font_scale
+    let sz_small = 13.0 * m.font_scale
+    let sz_tag = 11.5 * m.font_scale
     let total = m.core.pack.apps.len()
     let updates = ready_updates_count(m.core)
     let upd_word = if updates == 1u64 { "update" } else { "updates" }
@@ -89,7 +93,7 @@ priv fn draw_apps_screen(m: AppModel, mut v: ui.View<Msg>) {
     v.stack("apps_stack", ui.Box { w: .Fill, h: .Fill }) { mut v =>
         v.col("apps_col", ui.Box { w: .Fill, h: .Fill }) { mut v =>
             if m.selecting {
-                v.row("hdr", ui.Box { w: .Fill, h: .Fixed(60.0), align: .Center, pad: ui.Insets { left: 8.0, top: 0.0, right: 16.0, bottom: 0.0, specified: true } }) { mut v =>
+                v.row("hdr", ui.Box { w: .Fill, h: .Fixed(64.0), align: .Center, pad: ui.Insets { left: 8.0, top: 0.0, right: 16.0, bottom: 0.0, specified: true } }) { mut v =>
                     v.row("sel_l", ui.Box { w: .Hug, align: .Center, gap: 6.0 }) { mut v =>
                         draw_icon_btn(mut v, p, "btn_xsel", false, true, m.icons.x_light, 20.0, .ExitSelect)
                         v.text("sel_cnt", "${sel_count} selected", v.style(ui.Style { color: .Some(p.fg), font: ui.Font.sized(16.0 * m.font_scale, 1u8) }))
@@ -103,7 +107,7 @@ priv fn draw_apps_screen(m: AppModel, mut v: ui.View<Msg>) {
                     }
                 }
             } else {
-                v.row("hdr", ui.Box { w: .Fill, h: .Fixed(60.0), align: .Center, pad: ui.Insets { left: 20.0, top: 0.0, right: 10.0, bottom: 0.0, specified: true } }) { mut v =>
+                v.row("hdr", ui.Box { w: .Fill, h: .Fixed(64.0), align: .Center, pad: ui.Insets { left: 20.0, top: 0.0, right: 10.0, bottom: 0.0, specified: true } }) { mut v =>
                     if updates > 0u64 {
                         v.text("meta", "${updates} ${upd_word}", v.style(ui.Style { color: .Some(p.muted), font: ui.Font.sized(13.5 * m.font_scale, 1u8) }))
                     }
@@ -143,9 +147,8 @@ priv fn draw_apps_screen(m: AppModel, mut v: ui.View<Msg>) {
                 if is_inst { inst_ids.push(idx) } else { uninst_ids.push(idx) }
             }
 
-            let card_st = v.style(ui.Style { bg: .Some(p.surface), radius: 20.0, clip_children: true })
-
-            v.scroll("list", ui.Box { w: .Fill, h: .Fill, gap: 0.0, pad: ui.Insets { left: 16.0, top: 4.0, right: 16.0, bottom: 96.0, specified: true } }) { mut v =>
+            let hp = content_hpad(m)
+            v.scroll("list", ui.Box { w: .Fill, h: .Fill, gap: 0.0, pad: ui.Insets { left: hp, top: 4.0, right: hp, bottom: 96.0, specified: true } }) { mut v =>
                 if m.sum_open > 0.005 {
                     let shown_upds = if updates > 0u64 { updates } else { m.sum_last_count }
                     let shown_word = if shown_upds == 1u64 { "update" } else { "updates" }
@@ -163,21 +166,23 @@ priv fn draw_apps_screen(m: AppModel, mut v: ui.View<Msg>) {
                 }
 
                 if inst_ids.len() > 0u64 {
-                    v.col("grp_inst", ui.Box { w: .Fill, style: card_st }) { mut v =>
+                    v.col("grp_inst", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
                         for k in 0u64..inst_ids.len() {
-                            draw_app_row(m, p, inst_ids[k], k + 1u64 == inst_ids.len(), sz_small, sz_tag, mut v)
+                            draw_app_row(m, p, inst_ids[k], k == 0u64, k + 1u64 == inst_ids.len(), sz_small, sz_tag, mut v)
                         }
                     }
                 }
 
                 if inst_ids.len() > 0u64 && uninst_ids.len() > 0u64 {
-                    v.col("grp_gap", ui.Box { w: .Fill, h: .Fixed(14.0) }) { _ => }
+                    v.row("uninst_hdr", ui.Box { w: .Fill, pad: ui.Insets { left: 16.0, top: 18.0, right: 16.0, bottom: 8.0, specified: true } }) { mut v =>
+                        v.text("uninst_lbl", "not installed", v.style(ui.Style { color: .Some(p.muted), font: ui.Font.sized(12.5 * m.font_scale, 1u8) }))
+                    }
                 }
 
                 if uninst_ids.len() > 0u64 {
-                    v.col("grp_uninst", ui.Box { w: .Fill, style: card_st }) { mut v =>
+                    v.col("grp_uninst", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
                         for k in 0u64..uninst_ids.len() {
-                            draw_app_row(m, p, uninst_ids[k], k + 1u64 == uninst_ids.len(), sz_small, sz_tag, mut v)
+                            draw_app_row(m, p, uninst_ids[k], k == 0u64, k + 1u64 == uninst_ids.len(), sz_small, sz_tag, mut v)
                         }
                     }
                 }
@@ -224,7 +229,8 @@ priv fn draw_add_search_screen(m: AppModel, mut v: ui.View<Msg>) {
         draw_icon_btn(mut v, p, "go_search", true, false, m.icons.search_dark, 19.0, .RunSearch)
     }
 
-    v.col("sbox", ui.Box { w: .Fill, gap: 10.0, pad: ui.Insets { left: 16.0, top: 4.0, right: 16.0, bottom: 12.0, specified: true } }) { mut v =>
+    let hp = content_hpad(m)
+    v.col("sbox", ui.Box { w: .Fill, gap: 10.0, pad: ui.Insets { left: hp, top: 4.0, right: hp, bottom: 12.0, specified: true } }) { mut v =>
         v.field("q", "search apps or paste repo url...", m.core.search_query, fs_q, { move s => Msg.SetQuery(move s) })
         v.row("chips", ui.Box { w: .Fill, gap: 8.0 }) { mut v =>
             draw_chip(mut v, p, "c_all", "all", m.core.search_source == "all", sz_small, "all")
@@ -236,9 +242,8 @@ priv fn draw_add_search_screen(m: AppModel, mut v: ui.View<Msg>) {
 
     let q = std.text.trim(m.core.search_query)
     let is_direct = q.contains("/") || q.contains(":")
-    let card_st = v.style(ui.Style { bg: .Some(p.surface), radius: 20.0, clip_children: true })
 
-    v.scroll("results", ui.Box { w: .Fill, h: .Fill, gap: 12.0, pad: ui.Insets.xy(16.0, 4.0) }) { mut v =>
+    v.scroll("results", ui.Box { w: .Fill, h: .Fill, gap: 12.0, pad: ui.Insets.xy(hp, 4.0) }) { mut v =>
         if is_direct {
             let dir_st = v.style(ui.Style { bg: .Some(p.surface), pressed_bg: .Some(p.fg.with_alpha(0.08)), radius: 20.0, clip_children: true })
             v.row("direct", ui.Box { w: .Fill, align: .Center, gap: 12.0, pad: ui.Insets.xy(16.0, 14.0), style: dir_st }) { mut v =>
@@ -256,39 +261,34 @@ priv fn draw_add_search_screen(m: AppModel, mut v: ui.View<Msg>) {
                 v.text("bt", "searching...", v.style(ui.Style { color: .Some(p.muted), font: ui.Font.sized(sz_small, 0u8) }))
             }
         } else if m.core.search_results.len() > 0u64 {
-            v.col("res_card", ui.Box { w: .Fill, style: card_st }) { mut v =>
-                for i in 0u64..m.core.search_results.len() {
+            let rlen = m.core.search_results.len()
+            v.col("res_card", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
+                for i in 0u64..rlen {
                     let r = m.core.search_results[i]
-                    v.col("res_${i}", ui.Box { w: .Fill }) { mut v =>
-                        let ri_st = v.style(ui.Style { pressed_bg: .Some(p.fg.with_alpha(0.08)) })
-                        v.row("ri", ui.Box { w: .Fill, align: .Center, gap: 12.0, pad: ui.Insets.xy(16.0, 14.0), style: ri_st }) { mut v =>
-                            v.on_click(.PickSearchResult(i))
-                            v.col("rm", ui.Box { w: .Fill, gap: 3.0 }) { mut v =>
-                                v.row("rn", ui.Box { w: .Hug, align: .Center, gap: 8.0 }) { mut v =>
-                                    v.text("name", r.name, v.style(ui.Style { color: .Some(p.fg), font: ui.Font.sized(15.5 * m.font_scale, 1u8) }))
-                                    let tag_st = v.style(ui.Style {
-                                        bg: .Some(p.bg), radius: 6.0,
-                                        pad: ui.Insets.xy(6.0, 1.5), color: .Some(p.muted), font: ui.Font.sized(10.5 * m.font_scale, 4u8),
-                                    })
-                                    v.text("src", r.source, tag_st)
-                                }
-                                if r.desc.len > 0u64 {
-                                    v.text("desc", r.desc, v.style(ui.Style { color: .Some(p.muted), font: ui.Font.sized(sz_small, 0u8) }))
-                                }
-                                let m_st = v.style(ui.Style { color: .Some(p.subtle), font: ui.Font.sized(11.0 * m.font_scale, 0u8) })
-                                v.row("rmeta", ui.Box { w: .Hug, align: .Center, gap: 5.0 }) { mut v =>
-                                    v.text("rrepo", r.repo, m_st)
-                                    if r.stars.len > 0u64 {
-                                        v.text("rdot", "·", m_st)
-                                        if r.source != "fd" { draw_icon_tex(mut v, "ic_st", 12.0, m.icons.star_subtle) }
-                                        v.text("rstars", r.stars, m_st)
-                                    }
+                    let r_st = v.style(ui.Style {
+                        bg: .Some(p.surface),
+                        pressed_bg: .Some(p.fg.with_alpha(0.08)),
+                        radii: .Some(segmented_radii(i == 0u64, i + 1u64 == rlen)),
+                        clip_children: true,
+                    })
+                    v.row("res_${i}", ui.Box { w: .Fill, align: .Center, gap: 12.0, pad: ui.Insets.xy(16.0, 14.0), style: r_st }) { mut v =>
+                        v.on_click(.PickSearchResult(i))
+                        v.col("rm", ui.Box { w: .Fill, gap: 3.0 }) { mut v =>
+                            v.text("name", r.name, v.style(ui.Style { color: .Some(p.fg), font: ui.Font.sized(15.5 * m.font_scale, 1u8) }))
+                            if r.desc.len > 0u64 {
+                                v.text("desc", r.desc, v.style(ui.Style { color: .Some(p.muted), font: ui.Font.sized(sz_small, 0u8) }))
+                            }
+                            let m_st = v.style(ui.Style { color: .Some(p.subtle), font: ui.Font.sized(11.5 * m.font_scale, 0u8) })
+                            v.row("rmeta", ui.Box { w: .Hug, align: .Center, gap: 5.0 }) { mut v =>
+                                v.text("rsrc", r.source, v.style(ui.Style { color: .Some(p.subtle), font: ui.Font.sized(11.5 * m.font_scale, 4u8) }))
+                                v.text("rsep", "·", m_st)
+                                v.text("rrepo", r.repo, m_st)
+                                if r.stars.len > 0u64 {
+                                    v.text("rdot", "·", m_st)
+                                    if r.source != "fd" { draw_icon_tex(mut v, "ic_st", 12.0, m.icons.star_subtle) }
+                                    v.text("rstars", r.stars, m_st)
                                 }
                             }
-                            draw_icon_tex(mut v, "rch", 18.0, m.icons.chevron_subtle)
-                        }
-                        if i + 1u64 < m.core.search_results.len() {
-                            draw_inset_hairline(mut v, p, "rhl", 16.0)
                         }
                     }
                 }
@@ -317,7 +317,8 @@ priv fn draw_edit_screen(m: AppModel, mut v: ui.View<Msg>) {
         }
     }
 
-    v.scroll("form", ui.Box { w: .Fill, h: .Fill, gap: 14.0, pad: ui.Insets { left: 16.0, top: 4.0, right: 16.0, bottom: 24.0, specified: true } }) { mut v =>
+    let hp = content_hpad(m)
+    v.scroll("form", ui.Box { w: .Fill, h: .Fill, gap: 14.0, pad: ui.Insets { left: hp, top: 4.0, right: hp, bottom: 24.0, specified: true } }) { mut v =>
         if m.core.editing_index is .None {
             v.col("mbox", ui.Box { w: .Fill, gap: 6.0, style: card_st }) { mut v =>
                 let dot_col = if m.core.preview_busy { p.warn } else if m.core.preview_apk.len > 0u64 { p.ok } else if m.core.preview_error.len > 0u64 { p.err } else { p.subtle }
@@ -385,7 +386,8 @@ priv fn draw_settings_screen(m: AppModel, mut v: ui.View<Msg>) {
 
     draw_sub_topbar(mut v, m, "settings", .SaveSettings) { mut _v => }
 
-    v.scroll("settings", ui.Box { w: .Fill, h: .Fill, gap: 14.0, pad: ui.Insets { left: 16.0, top: 4.0, right: 16.0, bottom: 24.0, specified: true } }) { mut v =>
+    let hp = content_hpad(m)
+    v.scroll("settings", ui.Box { w: .Fill, h: .Fill, gap: 14.0, pad: ui.Insets { left: hp, top: 4.0, right: hp, bottom: 24.0, specified: true } }) { mut v =>
         v.col("c_bk", ui.Box { w: .Fill, gap: 12.0, style: card_st }) { mut v =>
             v.text("sec_bk", "PACK BACKUP", sec_st)
             v.row("bk_row", ui.Box { w: .Fill, gap: 10.0 }) { mut v =>
